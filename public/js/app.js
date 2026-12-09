@@ -1,0 +1,576 @@
+  // ===== AI 연결 =====
+  // AI 요청은 같은 사이트의 서버 함수(/api/ai)로 보내요. Gemini API 키는 서버 환경변수에만 있어요.
+  // 서버가 없거나(정적 호스팅) 키가 없으면, 모든 기능이 규칙 기반으로 동작해요.
+  const API_PATH = "api/ai";
+  const CLIENT_TIMEOUT = { status: 3000, parse: 6000, explain: 11000, ask: 11000 };
+  const SAVED_KEY = "ybf-saved-policies";
+
+  // 페르소나는 personas.json에서 불러와요. 파일이 없거나 실패하면 아래 기본값을 써요.
+  let PERSONAS = [
+    { name: "민지", desc: "입사 1년 차 직장인", age: 27, region: "서울", income: 3000, employment: "재직", housing: "월세" },
+    { name: "준호", desc: "취업 준비생", age: 24, region: "경기", income: 0, employment: "구직", housing: "부모님집" },
+    { name: "서연", desc: "자취하는 대학생", age: 22, region: "서울", income: 500, employment: "학생", housing: "월세" },
+    { name: "태현", desc: "전세 사는 직장인", age: 31, region: "서울", income: 4500, employment: "재직", housing: "전세" },
+    { name: "도윤", desc: "지방 사회초년생", age: 29, region: "부산", income: 1800, employment: "재직", housing: "월세" }
+  ];
+  const EXAMPLE_QUESTIONS = ["신청하려면 뭐가 필요해?", "언제까지 신청해?"];
+  const DEFAULT_REASON = "나이·지역·소득 조건이 일치합니다.";
+
+  let policies = [];
+  let currentUser = null;
+  let currentMatches = [];
+
+  const $ = (id) => document.getElementById(id);
+
+  function esc(s) {
+    return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  }
+
+  function toast(msg) {
+    const t = $("toast");
+    t.textContent = msg;
+    t.classList.add("show");
+    clearTimeout(t._timer);
+    t._timer = setTimeout(() => t.classList.remove("show"), 2000);
+  }
+
+  function deadlineBadge(deadline) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(deadline || "")) {
+      const today = new Date(); today.setHours(0, 0, 0, 0);
+      const days = Math.round((new Date(deadline + "T00:00:00") - today) / 86400000);
+      if (days < 0) return '<span class="badge text">마감</span>';
+      const label = days === 0 ? "D-DAY" : "D-" + days;
+      return `<span class="badge${days <= 7 ? " soon" : ""}">${label}</span>`;
+    }
+    return `<span class="badge text">${esc(deadline || "공고 확인")}</span>`;
+  }
+
+  // 정책 이름·혜택으로 분류를 정해요 (지원금 → 자산형성 → 취업·교육 → 주택 순서로 확인)
+  const CATEGORIES = [
+    { name: "지원금", cls: "cat-money", re: /수당|기본소득|지원금|장려금/ },
+    { name: "자산형성", cls: "cat-asset", re: /계좌|노동자 통장|적금/ },
+    { name: "취업·교육", cls: "cat-job", re: /취업|배움|사관학교|도전|훈련|일자리/ },
+    { name: "주택", cls: "cat-house", re: /월세|전세|주택|임대|청약|보증금|주거/ }
+  ];
+  function categoryOf(p) {
+    const text = (p.name || "") + " " + (p.benefit || "");
+    return CATEGORIES.find((c) => c.re.test(p.name || "")) || CATEGORIES.find((c) => c.re.test(text)) || { name: "기타", cls: "cat-etc" };
+  }
+
+  function matches(user, p) {
+    const ageOk = user.age >= p.minAge && user.age <= p.maxAge;
+    const regionOk = (p.regions || []).includes("전국") || (p.regions || []).includes(user.region);
+    const incomeOk = p.maxIncome === null || p.maxIncome === undefined || user.income <= p.maxIncome;
+    const empOk = (p.employment || []).includes(user.employment);
+    const houseOk = (p.housing || []).includes(user.housing);
+    return ageOk && regionOk && incomeOk && empOk && houseOk;
+  }
+
+  let aiOn = false;
+  function aiEnabled() { return aiOn; }
+
+  async function fetchWithTimeout(url, options, ms) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), ms);
+    try { return await fetch(url, Object.assign({}, options, { signal: ctrl.signal })); }
+    finally { clearTimeout(timer); }
+  }
+
+  // 서버에 AI 키가 설정돼 있는지 확인해요. (/api/ai 가 없으면 규칙 기반)
+  async function checkAi() {
+    try {
+      const res = await fetchWithTimeout(API_PATH, {}, CLIENT_TIMEOUT.status);
+      const data = res.ok ? await res.json() : null;
+      aiOn = Boolean(data && data.ai);
+    } catch (err) {
+      aiOn = false;
+    }
+    refreshAiStatus();
+  }
+
+  async function postApi(body) {
+    const res = await fetchWithTimeout(API_PATH, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    }, CLIENT_TIMEOUT[body.mode] || 10000);
+    if (!res.ok) throw new Error("HTTP " + res.status);
+    return res.json();
+  }
+
+  function renderPersonas() {
+    $("personas").innerHTML = PERSONAS.map((p, i) =>
+      `<button type="button" class="persona-btn" data-i="${i}">${esc(p.name)}<span>${esc(p.desc)}</span></button>`
+    ).join("");
+    $("personas").addEventListener("click", (e) => {
+      const btn = e.target.closest(".persona-btn");
+      if (!btn) return;
+      const p = PERSONAS[btn.dataset.i];
+      document.querySelectorAll(".persona-btn").forEach((b) => b.classList.toggle("active", b === btn));
+      $("age").value = p.age;
+      $("region").value = p.region;
+      $("income").value = p.income;
+      $("employment").value = p.employment;
+      $("housing").value = p.housing;
+      search();
+    });
+  }
+
+  function renderResults() {
+    const list = currentMatches;
+    currentFilter = "전체";
+    $("summary").innerHTML = list.length
+      ? `<div class="summary-row"><div><span class="count">${list.length}</span>개의 혜택을 받을 수 있어요<span class="swipe-hint">옆으로 넘겨보세요 →</span></div>
+         <button type="button" class="share-btn" id="share-btn">🔗 결과 공유</button></div>`
+      : `조건에 맞는 혜택을 찾지 못했어요<br><span class="empty">나이나 소득 조건을 다시 확인해 주세요.</span>`;
+    renderFilters();
+
+    $("results").innerHTML = list.map((p) => `
+      <article class="card" data-id="${esc(p.id)}">
+        <div class="card-top">
+          <h3>${esc(p.name)}</h3>
+          <div class="badges"><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span>${deadlineBadge(p.deadline)}</div>
+        </div>
+        <p class="benefit">${esc(p.benefit)}</p>
+        <div class="why">
+          <div class="why-title">왜 나에게 해당될까요?</div>
+          <div class="why-text loading">${aiEnabled() ? "AI가 분석 중..." : "조건 확인 중..."}</div>
+        </div>
+        <div class="actions">
+          <a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
+          ${saveButton(p.id)}
+        </div>
+        <button type="button" class="ask-open">💬 이 정책, ${aiEnabled() ? "AI에게 " : ""}더 물어보기 <span>→</span></button>
+      </article>
+    `).join("");
+  }
+
+  function setReason(id, text) {
+    const card = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+    if (!card) return;
+    const el = card.querySelector(".why-text");
+    el.textContent = text;
+    el.classList.remove("loading");
+  }
+
+  // AI 설명을 못 받았을 때: 입력값으로 맞는 조건을 문장으로 만들어요 (어떤 페르소나든 정확하게 나와요)
+  function fallbackReason(p) {
+    const u = currentUser;
+    if (!u) return DEFAULT_REASON;
+    const parts = [`만 ${p.minAge}~${p.maxAge}세 기준에 ${u.age}세가 해당`];
+    if (!(p.regions || []).includes("전국")) parts.push(`${u.region} 거주 조건 충족`);
+    if (p.maxIncome !== null && p.maxIncome !== undefined) parts.push(`연소득 ${p.maxIncome.toLocaleString()}만 원 이하 조건 충족`);
+    if ((p.housing || []).length < 4) parts.push(`${u.housing} 거주 조건 충족`);
+    return parts.join(", ") + "해요. 세부 요건은 신청 페이지에서 확인해 주세요.";
+  }
+
+  async function loadReasons() {
+    const fallback = () => currentMatches.forEach((p) => setReason(p.id, fallbackReason(p)));
+    if (!aiEnabled() || !currentMatches.length) return fallback();
+    try {
+      const data = await postApi({ mode: "explain", user: currentUser, policyIds: currentMatches.map((p) => p.id) });
+      const byId = {};
+      (data.results || []).forEach((r) => { byId[r.id] = r.reason; });
+      currentMatches.forEach((p) => setReason(p.id, byId[p.id] || fallbackReason(p)));
+    } catch (err) {
+      console.error(err);
+      fallback();
+    }
+  }
+
+  // AI 없이 답할 때: 정책 정보에서 질문과 관련된 문장을 골라 답해요.
+  function localAnswer(policy, question) {
+    const sentences = String(policy.detail || "").split(/(?<=[.!?다요])\s+/).map((x) => x.trim()).filter(Boolean);
+    const pick = (re) => sentences.filter((x) => re.test(x));
+    const tail = " 정확한 내용은 신청 페이지에서 확인해 주세요.";
+    if (/언제|마감|기간|기한|시기|까지/.test(question)) {
+      const when = /^\d{4}-\d{2}-\d{2}$/.test(policy.deadline || "") ? `신청 마감일은 ${policy.deadline}이에요.` : `신청 시기는 '${policy.deadline || "공고 확인"}'이에요.`;
+      const extra = (pick(/시기|기간|매년|분기|상시|마감/)[0] || pick(/모집|공고/)[0] || "");
+      return [when, extra].filter(Boolean).join(" ") + tail;
+    }
+    if (/필요|서류|준비|제출|증빙|뭐가/.test(question)) {
+      const docs = pick(/서류|증빙|계약서|제출|등본|확인서|신분증|준비/);
+      if (docs.length) return docs.slice(0, 2).join(" ") + tail;
+    }
+    if (/어디|방법|어떻게|신청/.test(question)) {
+      const how = pick(/신청|접수|온라인|방문|포털|사이트|앱/);
+      if (how.length) return how.slice(0, 2).join(" ") + tail;
+    }
+    if (/얼마|금액|혜택|지원/.test(question)) return `${policy.benefit}.` + tail;
+    return (sentences.slice(0, 2).join(" ") || policy.benefit || "") + tail;
+  }
+
+  // ===== AI 대화창 (모달) =====
+  const chatLogs = new Map(); // 정책별 대화 기록
+  let chatPolicyId = null;
+  function chatLog(id) {
+    if (!chatLogs.has(id)) { const d = document.createElement("div"); d.className = "bubbles"; chatLogs.set(id, d); }
+    return chatLogs.get(id);
+  }
+  function openChat(id) {
+    const policy = currentMatches.find((p) => p.id === id);
+    if (!policy) return;
+    chatPolicyId = id;
+    $("chat-kicker").textContent = aiEnabled() ? "AI에게 더 물어보기" : "이 정책 더 물어보기";
+    $("chat-title").textContent = policy.name;
+    $("chat-benefit").textContent = policy.benefit || "";
+    const log = chatLog(id);
+    if (!log.children.length) log.innerHTML = `<div class="a">안녕하세요! '${esc(policy.name)}'에 대해 궁금한 걸 물어보세요.</div>`;
+    $("chat-body").replaceChildren(log);
+    $("chat-modal").hidden = false;
+    document.body.style.overflow = "hidden";
+    setTimeout(() => $("chat-input").focus(), 50);
+  }
+  function closeChat() {
+    $("chat-modal").hidden = true;
+    document.body.style.overflow = "";
+    chatPolicyId = null;
+  }
+  function sendChat(text) {
+    if (!chatPolicyId) return;
+    ask(chatPolicyId, text);
+    $("chat-input").value = "";
+  }
+
+  async function ask(policyId, question) {
+    question = question.trim();
+    if (!question) return;
+    const policy = currentMatches.find((p) => p.id === policyId);
+    const bubbles = chatLog(policyId);
+    bubbles.insertAdjacentHTML("beforeend", `<div class="q">${esc(question)}</div>`);
+    const answer = document.createElement("div");
+    answer.className = "a";
+    answer.classList.add("typing");
+    answer.innerHTML = `<span></span><span></span><span></span><em>${aiEnabled() ? "AI가 답변 작성 중" : "정책 정보 찾는 중"}</em>`;
+    const done = (text) => { answer.classList.remove("typing"); answer.textContent = text; $("chat-body").scrollTop = $("chat-body").scrollHeight; };
+    bubbles.appendChild(answer);
+    const scrollDown = () => { $("chat-body").scrollTop = $("chat-body").scrollHeight; };
+    scrollDown();
+
+    if (!aiEnabled()) {
+      done(localAnswer(policy, question));
+      return;
+    }
+    try {
+      const data = await postApi({ mode: "ask", user: currentUser, policyId, question });
+      done(data.answer || localAnswer(policy, question));
+    } catch (err) {
+      console.error(err);
+      done(localAnswer(policy, question));
+    }
+  }
+
+  // ===== 분류 필터 =====
+  let currentFilter = "전체";
+  function renderFilters() {
+    const counts = {};
+    currentMatches.forEach((p) => { const c = categoryOf(p).name; counts[c] = (counts[c] || 0) + 1; });
+    const names = ["전체", ...CATEGORIES.map((c) => c.name), "기타"].filter((n) => n === "전체" || counts[n]);
+    $("filters").innerHTML = currentMatches.length > 1
+      ? names.map((n) => `<button type="button" class="filter-chip${n === currentFilter ? " on" : ""}" data-cat="${esc(n)}" aria-pressed="${n === currentFilter}">${esc(n)} <b>${n === "전체" ? currentMatches.length : counts[n]}</b></button>`).join("")
+      : "";
+  }
+  function applyFilter(name) {
+    currentFilter = name;
+    document.querySelectorAll("#results .card").forEach((card) => {
+      const p = currentMatches.find((x) => x.id === card.dataset.id);
+      card.hidden = name !== "전체" && categoryOf(p).name !== name;
+    });
+    renderFilters();
+  }
+  $("filters").addEventListener("click", (e) => {
+    const chip = e.target.closest(".filter-chip");
+    if (chip) applyFilter(chip.dataset.cat);
+  });
+
+  // ===== 관심 정책 저장 (이 브라우저에 저장) =====
+  function loadSaved() {
+    try { const v = JSON.parse(localStorage.getItem(SAVED_KEY) || "[]"); return Array.isArray(v) ? v : []; } catch (e) { return []; }
+  }
+  function storeSaved(ids) {
+    try { localStorage.setItem(SAVED_KEY, JSON.stringify(ids)); return true; } catch (e) { return false; }
+  }
+  function saveButton(id) {
+    const on = loadSaved().includes(id);
+    return `<button type="button" class="save-btn${on ? " on" : ""}" aria-pressed="${on}">${on ? "★ 관심 정책" : "☆ 관심 저장"}</button>`;
+  }
+  function renderSavedCount() {
+    $("saved-count").textContent = loadSaved().filter((id) => policies.some((p) => p.id === id) || !policies.length).length;
+  }
+  function toggleSaved(id) {
+    const ids = loadSaved();
+    const on = ids.includes(id);
+    const next = on ? ids.filter((x) => x !== id) : [...ids, id];
+    if (!storeSaved(next)) { toast("이 브라우저에서는 저장할 수 없어요"); return; }
+    document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"] .save-btn`).forEach((b) => { b.outerHTML = saveButton(id); });
+    renderSavedCount();
+    if (!$("saved-modal").hidden) renderSavedList();
+    toast(on ? "관심 정책에서 뺐어요" : "관심 정책에 저장했어요");
+  }
+  function renderSavedList() {
+    const list = loadSaved().map((id) => policies.find((p) => p.id === id)).filter(Boolean);
+    $("saved-list").innerHTML = list.length
+      ? list.map((p) => `<li class="saved-item" data-id="${esc(p.id)}">
+          <div><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span><b>${esc(p.name)}</b><p>${esc(p.benefit)}</p></div>
+          <div class="saved-actions"><a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
+          <button type="button" class="saved-remove">삭제</button></div></li>`).join("")
+      : `<li class="saved-empty">아직 저장한 정책이 없어요. 결과 카드의 ☆ 관심 저장을 눌러 보세요.</li>`;
+  }
+  function openSaved() {
+    renderSavedList();
+    $("saved-modal").hidden = false;
+    document.body.style.overflow = "hidden";
+  }
+  function closeSaved() {
+    $("saved-modal").hidden = true;
+    document.body.style.overflow = "";
+  }
+  $("saved-open").addEventListener("click", openSaved);
+  $("saved-modal").addEventListener("click", (e) => {
+    if (e.target.closest("[data-close]")) closeSaved();
+    const rm = e.target.closest(".saved-remove");
+    if (rm) toggleSaved(rm.closest(".saved-item").dataset.id);
+  });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("saved-modal").hidden) closeSaved(); });
+
+  // ===== 결과 공유 링크 (조건만 주소에 담아요) =====
+  const SHARE_KEYS = ["age", "region", "income", "employment", "housing"];
+  function shareUrl() {
+    const url = new URL(location.href);
+    url.search = new URLSearchParams(SHARE_KEYS.map((k) => [k, String(currentUser[k])])).toString();
+    url.hash = "";
+    return url.toString();
+  }
+  async function copyShareLink() {
+    const link = shareUrl();
+    history.replaceState(null, "", link);
+    try {
+      await navigator.clipboard.writeText(link);
+      toast("결과 링크를 복사했어요");
+    } catch (e) {
+      toast("주소창의 링크를 복사해서 공유하세요");
+    }
+  }
+  $("summary").addEventListener("click", (e) => { if (e.target.closest("#share-btn")) copyShareLink(); });
+  function applyUrlConditions() {
+    const q = new URLSearchParams(location.search);
+    if (!SHARE_KEYS.every((k) => q.has(k))) return false;
+    const age = parseInt(q.get("age"), 10), income = parseInt(q.get("income"), 10);
+    const sel = { region: q.get("region"), employment: q.get("employment"), housing: q.get("housing") };
+    const valid = Number.isInteger(age) && Number.isInteger(income) && income >= 0 &&
+      Object.entries(sel).every(([k, v]) => [...$(k).options].some((o) => o.value === v));
+    if (!valid) return false;
+    $("age").value = age; $("income").value = income;
+    Object.entries(sel).forEach(([k, v]) => { $(k).value = v; });
+    search();
+    return true;
+  }
+
+  function search() {
+    const age = parseInt($("age").value, 10);
+    const income = parseInt($("income").value, 10);
+    if (Number.isNaN(age) || Number.isNaN(income)) {
+      toast("나이와 연소득을 입력해 주세요");
+      return;
+    }
+    currentUser = {
+      age, income,
+      region: $("region").value,
+      employment: $("employment").value,
+      housing: $("housing").value
+    };
+    currentMatches = policies.filter((p) => matches(currentUser, p));
+    try { history.replaceState(null, "", shareUrl()); } catch (e) { /* file:// 등에서는 무시 */ }
+    renderResults();
+    loadReasons();
+    $("summary").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
+  $("form").addEventListener("submit", (e) => { e.preventDefault(); search(); });
+  $("form").addEventListener("input", () => {
+    document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
+  });
+
+  // ===== 한 문장으로 검색 =====
+  // AI가 실패하거나 연결되지 않았으면 간단한 규칙으로 뽑아요.
+  function localParse(text) {
+    const t = text.replace(/\s+/g, " ");
+    const user = { age: null, region: null, income: null, employment: null, housing: null };
+
+    const age = t.match(/(\d{2})\s*(살|세)/);
+    if (age) user.age = parseInt(age[1], 10);
+
+    if (/서울/.test(t)) user.region = "서울";
+    else if (/경기|수원|성남|용인|고양|부천|안양|화성|분당|일산/.test(t)) user.region = "경기";
+    else if (/인천/.test(t)) user.region = "인천";
+    else if (/부산/.test(t)) user.region = "부산";
+    else if (/대구|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주|지방/.test(t)) user.region = "기타";
+
+    const monthly = t.match(/월\s*(?:급|소득|수입)?\s*(?:은|이|는)?\s*(\d+)\s*만/);
+    const thousand = t.match(/(\d+(?:\.\d+)?)\s*천/);
+    const manwon = t.match(/(\d{3,5})\s*만/);
+    if (/소득\s*(?:이|은)?\s*없|수입\s*(?:이|은)?\s*없|무직|백수/.test(t)) user.income = 0;
+    else if (monthly) user.income = parseInt(monthly[1], 10) * 12;
+    else if (thousand) user.income = Math.round(parseFloat(thousand[1]) * 1000);
+    else if (manwon) user.income = parseInt(manwon[1], 10);
+
+    if (/취준|취업\s*준비|구직|백수|무직|일\s*(?:을|자리)?\s*(?:구하|찾)/.test(t)) user.employment = "구직";
+    else if (/대학|학생|휴학|대학원/.test(t)) user.employment = "학생";
+    else if (/직장|회사|재직|근무|일하|알바|사회\s*초년|사원|다니/.test(t)) user.employment = "재직";
+
+    if (/월세/.test(t)) user.housing = "월세";
+    else if (/전세/.test(t)) user.housing = "전세";
+    else if (/부모|본가|엄마|아빠/.test(t)) user.housing = "부모님집";
+    else if (/자가|내\s*집|집\s*(?:이|을)?\s*(?:있|샀)/.test(t)) user.housing = "자가";
+
+    if (user.income === null && user.employment && user.employment !== "재직") user.income = 0;
+    return user;
+  }
+
+  const FIELD_LABELS = { age: "나이", region: "지역", income: "연소득", employment: "취업 상태", housing: "주거 형태" };
+
+  async function smartSearch() {
+    const text = $("smart-input").value.trim();
+    if (!text) { toast("상황을 한 문장으로 입력해 주세요"); return; }
+    const btn = $("smart-btn");
+    btn.disabled = true;
+    btn.classList.add("busy");
+    btn.textContent = aiEnabled() ? "AI 분석 중" : "분석 중";
+    $("smart-result").textContent = "";
+
+    let parsed = null;
+    let byAI = false;
+    if (aiEnabled()) {
+      try {
+        const data = await postApi({ mode: "parse", text });
+        if (data && data.user && typeof data.user === "object" && Object.values(data.user).some((v) => v !== null)) {
+          const u = data.user;
+          const ok = { region: ["서울", "경기", "인천", "부산", "기타"], employment: ["재직", "구직", "학생"], housing: ["월세", "전세", "자가", "부모님집"] };
+          parsed = {
+            age: Number.isInteger(u.age) && u.age > 0 ? u.age : null,
+            income: typeof u.income === "number" && u.income >= 0 ? Math.round(u.income) : null,
+            region: ok.region.includes(u.region) ? u.region : null,
+            employment: ok.employment.includes(u.employment) ? u.employment : null,
+            housing: ok.housing.includes(u.housing) ? u.housing : null
+          };
+          byAI = true;
+        }
+      } catch (err) { console.error(err); }
+    }
+    const local = localParse(text);
+    if (!parsed) parsed = local;
+    else Object.keys(local).forEach((k) => { if (parsed[k] === null || parsed[k] === undefined) parsed[k] = local[k]; });
+
+    btn.disabled = false;
+    btn.classList.remove("busy");
+    btn.textContent = "찾기";
+    document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
+
+    if (parsed.age !== null) $("age").value = parsed.age;
+    if (parsed.region !== null) $("region").value = parsed.region;
+    if (parsed.income !== null) $("income").value = parsed.income;
+    if (parsed.employment !== null) $("employment").value = parsed.employment;
+    if (parsed.housing !== null) $("housing").value = parsed.housing;
+
+    const missing = Object.keys(FIELD_LABELS).filter((k) => parsed[k] === null || parsed[k] === undefined);
+    const known = [
+      parsed.age !== null ? parsed.age + "세" : null,
+      parsed.region,
+      parsed.income !== null ? "연 " + Number(parsed.income).toLocaleString() + "만 원" : null,
+      parsed.employment,
+      parsed.housing
+    ].filter((v) => v !== null && v !== undefined);
+    $("smart-result").textContent = (byAI ? "AI가 이렇게 이해했어요: " : "이렇게 이해했어요: ") + (known.join(" · ") || "조건을 찾지 못했어요");
+
+    const mustHave = missing.filter((k) => k === "age" || k === "income");
+    if (mustHave.length) {
+      toast(mustHave.map((k) => FIELD_LABELS[k]).join(", ") + "을(를) 아래에 입력해 주세요");
+      $("summary").innerHTML = "";
+      $("results").innerHTML = "";
+      $(mustHave[0]).focus();
+      return;
+    }
+    if (missing.length) toast(missing.map((k) => FIELD_LABELS[k]).join(", ") + "은(는) 기본값으로 찾았어요");
+    search();
+  }
+
+  // ===== 연봉 계산기 =====
+  const WEEKS_PER_YEAR = 52;
+  $("calc-type").addEventListener("change", () => {
+    $("calc-work").hidden = $("calc-type").value !== "hour";
+    $("calc-amount").placeholder = { hour: "시급 (원) 예: 10030", month: "월급 (원) 예: 2500000", year: "연봉 (원) 예: 30000000" }[$("calc-type").value];
+  });
+  $("calc-type").dispatchEvent(new Event("change"));
+  function calcIncome() {
+    const won = Number($("calc-amount").value);
+    if (!won || won < 0) { toast("금액을 원 단위로 입력해 주세요"); $("calc-amount").focus(); return; }
+    const type = $("calc-type").value;
+    let days = 0, hours = 0;
+    if (type === "hour") {
+      days = Number($("calc-days").value);
+      hours = Number($("calc-hours").value);
+      if (!days || days < 1 || days > 7) { toast("주 근무 일수를 1~7일로 입력해 주세요"); $("calc-days").focus(); return; }
+      if (!hours || hours <= 0 || hours > 24) { toast("하루 근무 시간을 입력해 주세요"); $("calc-hours").focus(); return; }
+    }
+    const yearWon = type === "hour" ? won * hours * days * WEEKS_PER_YEAR : type === "month" ? won * 12 : won;
+    const man = Math.round(yearWon / 10000);
+    $("income").value = man;
+    document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
+    const how = type === "hour" ? `시급 ${won.toLocaleString()}원 × 하루 ${hours}시간 × 주 ${days}일 × 52주` : type === "month" ? `월급 ${won.toLocaleString()}원 × 12개월` : `연봉 ${won.toLocaleString()}원`;
+    $("calc-result").textContent = `연 ${man.toLocaleString()}만 원 (${how}) → 연소득 칸에 넣었어요`;
+    toast("연소득에 입력했어요. 나머지 조건을 확인하고 검색하세요");
+  }
+  $("calc-btn").addEventListener("click", calcIncome);
+  ["calc-amount", "calc-days", "calc-hours"].forEach((id) =>
+    $(id).addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); calcIncome(); } }));
+
+  $("smart-btn").addEventListener("click", smartSearch);
+  $("smart-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); smartSearch(); }
+  });
+
+  $("results").addEventListener("click", (e) => {
+    const card = e.target.closest(".card");
+    if (!card) return;
+    if (e.target.closest(".save-btn")) toggleSaved(card.dataset.id);
+    if (e.target.closest(".ask-open")) openChat(card.dataset.id);
+  });
+
+  $("chat-chips").innerHTML = EXAMPLE_QUESTIONS.map((q) => `<button type="button" class="chip">${esc(q)}</button>`).join("");
+  $("chat-chips").addEventListener("click", (e) => { if (e.target.classList.contains("chip")) sendChat(e.target.textContent); });
+  $("chat-send").addEventListener("click", () => sendChat($("chat-input").value));
+  $("chat-input").addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); sendChat($("chat-input").value); }
+  });
+  $("chat-modal").addEventListener("click", (e) => { if (e.target.closest("[data-close]")) closeChat(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("chat-modal").hidden) closeChat(); });
+
+  function refreshAiStatus() {
+    $("ai-status").textContent = aiOn ? "Gemini 연결됨 (서버)" : "규칙 기반 모드 (AI 꺼짐)";
+    $("ai-status").className = aiOn ? "ai-on" : "";
+    $("smart-title").innerHTML = aiOn ? '<span class="ai">AI</span>에게 한 문장으로 말해보세요' : "한 문장으로 말해보세요";
+  }
+
+  async function init() {
+    refreshAiStatus();
+    checkAi();
+    renderSavedCount();
+    try {
+      const res = await fetch("data/personas.json");
+      const data = await res.json();
+      if (Array.isArray(data) && data.length) PERSONAS = data;
+    } catch (err) {
+      console.warn("personas.json을 불러오지 못해 기본 페르소나를 사용해요.", err);
+    }
+    renderPersonas();
+    try {
+      const res = await fetch("data/policies.json");
+      policies = await res.json();
+      renderSavedCount();
+      if (applyUrlConditions()) toast("공유받은 조건으로 찾았어요");
+    } catch (err) {
+      console.error(err);
+      $("summary").innerHTML = '<span class="empty">정책 데이터를 불러오지 못했어요. 로컬 서버(node server.js)로 열었는지 확인해 주세요.</span>';
+    }
+  }
+  init();

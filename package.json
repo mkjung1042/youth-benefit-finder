@@ -1,0 +1,14 @@
+{
+  "name": "youth-benefit-finder",
+  "version": "1.0.0",
+  "description": "한 문장으로 받을 수 있는 청년 정책을 찾아주는 웹 서비스",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

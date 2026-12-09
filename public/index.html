@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>청년혜택 찾기 — 한 문장으로 찾는 청년 정책</title>
+<meta name="description" content="나이·지역·소득·일·사는 곳을 한 문장으로 말하면 받을 수 있는 청년 정책과 그 이유를 알려주는 서비스">
+<meta property="og:title" content="청년혜택 찾기">
+<meta property="og:description" content="한 문장이면, 받을 수 있는 청년 혜택을 찾아드려요">
+<meta property="og:type" content="website">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<header>
+  <div class="wrap">
+    <div class="header-top">
+      <span class="pill">Built with Kiro · AI 정책 추천</span>
+      <button type="button" class="saved-open" id="saved-open">★ 관심 정책 <span id="saved-count">0</span></button>
+    </div>
+    <h1>청년혜택 찾기</h1>
+    <p>한 문장이면, 내가 받을 수 있는 <span class="hl">청년 혜택</span>을 찾아드려요</p>
+  </div>
+</header>
+
+<main class="wrap">
+  <section class="smart">
+    <p class="smart-title" id="smart-title">한 문장으로 말해보세요</p>
+    <p class="smart-desc">나이, 지역, 소득, 일, 사는 곳을 편하게 써 주시면 조건을 알아서 채워드려요</p>
+    <div class="smart-row">
+      <input type="text" id="smart-input" maxlength="300" placeholder="예: 27살이고 서울에서 월세 사는 직장인이야. 연봉은 3천">
+      <button type="button" id="smart-btn">찾기</button>
+    </div>
+    <p class="smart-result" id="smart-result"></p>
+  </section>
+
+  <section class="calc">
+    <p class="calc-title">💰 연봉 계산기</p>
+    <p class="calc-desc">시급이나 월급만 알아도 괜찮아요. 연봉으로 바꿔서 아래 연소득 칸에 넣어드려요</p>
+    <div class="calc-row">
+      <select id="calc-type">
+        <option value="hour">시급</option>
+        <option value="month">월급</option>
+        <option value="year">연봉</option>
+      </select>
+      <input type="number" id="calc-amount" min="0" placeholder="금액 (원)">
+      <button type="button" id="calc-btn">계산해서 넣기</button>
+    </div>
+    <div class="calc-row calc-work" id="calc-work">
+      <label class="calc-field">주 <input type="number" id="calc-days" min="1" max="7" placeholder="5"> 일</label>
+      <label class="calc-field">하루 <input type="number" id="calc-hours" min="1" max="24" step="0.5" placeholder="8"> 시간</label>
+      <span class="calc-hint">시급은 근무 일수와 시간을 꼭 입력해 주세요</span>
+    </div>
+    <p class="calc-result" id="calc-result"></p>
+  </section>
+
+  <p class="section-title">예시로 체험해보기</p>
+  <div class="personas" id="personas"></div>
+
+  <form class="form-card" id="form">
+    <div class="grid">
+      <div>
+        <label for="age">나이</label>
+        <input type="number" id="age" min="15" max="80" placeholder="예: 27" required>
+      </div>
+      <div>
+        <label for="region">지역</label>
+        <select id="region">
+          <option>서울</option><option>경기</option><option>인천</option><option>부산</option><option>대구</option><option>광주</option><option>대전</option><option>울산</option><option>세종</option><option>강원</option><option>충북</option><option>충남</option><option>전북</option><option>전남</option><option>경북</option><option>경남</option><option>제주</option><option>기타</option>
+        </select>
+      </div>
+      <div>
+        <label for="income">연소득 (만원)</label>
+        <input type="number" id="income" min="0" placeholder="예: 3000" required>
+      </div>
+      <div>
+        <label for="employment">취업 상태</label>
+        <select id="employment">
+          <option>재직</option><option>구직</option><option>학생</option>
+        </select>
+      </div>
+      <div class="full">
+        <label for="housing">주거 형태</label>
+        <select id="housing">
+          <option>월세</option><option>전세</option><option>자가</option><option>부모님집</option>
+        </select>
+      </div>
+    </div>
+    <button type="submit" class="primary-btn">내 혜택 찾기</button>
+  </form>
+
+  <div id="summary"></div>
+  <div id="filters" class="filters" role="group" aria-label="분류로 걸러보기"></div>
+  <div id="results"></div>
+</main>
+
+<footer class="site-footer wrap">
+  <p>AI 상태: <span id="ai-status"></span></p>
+  <p>정책 정보는 2026년 기준으로 정리한 15건이며, 자격 조건은 단순화했어요. 신청 전에 꼭 공식 신청 페이지에서 확인해 주세요.</p>
+  <p>2026 유한대학교 AWS KIROTHON · 팀 줍줍</p>
+</footer>
+
+<div id="saved-modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close></div>
+  <div class="modal-box saved-box" role="dialog" aria-modal="true" aria-labelledby="saved-title">
+    <div class="modal-head">
+      <div>
+        <p class="modal-kicker">이 브라우저에 저장돼요</p>
+        <h3 id="saved-title">★ 관심 정책</h3>
+      </div>
+      <button type="button" class="modal-close" data-close aria-label="닫기">×</button>
+    </div>
+    <ul class="saved-list" id="saved-list"></ul>
+  </div>
+</div>
+
+<div id="chat-modal" class="modal" hidden>
+  <div class="modal-backdrop" data-close></div>
+  <div class="modal-box" role="dialog" aria-modal="true" aria-labelledby="chat-title">
+    <div class="modal-head">
+      <div>
+        <p class="modal-kicker" id="chat-kicker">AI에게 더 물어보기</p>
+        <h3 id="chat-title"></h3>
+        <p class="modal-benefit" id="chat-benefit"></p>
+      </div>
+      <button type="button" class="modal-close" data-close aria-label="닫기">×</button>
+    </div>
+    <div class="modal-body" id="chat-body"></div>
+    <div class="modal-foot">
+      <div class="chips" id="chat-chips"></div>
+      <div class="ask-row">
+        <input type="text" id="chat-input" placeholder="궁금한 점을 입력하세요" autocomplete="off">
+        <button type="button" id="chat-send">질문</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="toast"></div>
+
+<script src="js/app.js"></script>
+</body>
+</html>

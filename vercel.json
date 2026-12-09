@@ -1,0 +1,9 @@
+{
+  "outputDirectory": "public",
+  "functions": {
+    "api/ai.js": {
+      "maxDuration": 10,
+      "includeFiles": "public/data/**"
+    }
+  }
+}
