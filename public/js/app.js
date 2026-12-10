@@ -7,11 +7,7 @@
 
   // 페르소나는 personas.json에서 불러와요. 파일이 없거나 실패하면 아래 기본값을 써요.
   let PERSONAS = [
-    { name: "민지", desc: "입사 1년 차 직장인", age: 27, region: "서울", income: 3000, employment: "재직", housing: "월세" },
-    { name: "준호", desc: "취업 준비생", age: 24, region: "경기", income: 0, employment: "구직", housing: "부모님집" },
-    { name: "서연", desc: "자취하는 대학생", age: 22, region: "서울", income: 500, employment: "학생", housing: "월세" },
-    { name: "태현", desc: "전세 사는 직장인", age: 31, region: "서울", income: 4500, employment: "재직", housing: "전세" },
-    { name: "도윤", desc: "지방 사회초년생", age: 29, region: "부산", income: 1800, employment: "재직", housing: "월세" }
+    { name: "민지", desc: "마포구 월세 사는 직장인", age: 27, region: "서울", sigungu: "11440", income: 3000, employment: "재직", housing: "월세", hhSize: 1, school: "대학 졸업", marriage: "미혼", interests: ["주거", "금융"], tags: ["중소기업", "여성"] }
   ];
   const EXAMPLE_QUESTIONS = ["신청하려면 뭐가 필요해?", "언제까지 신청해?"];
   const DEFAULT_REASON = "나이·지역·소득 조건이 일치합니다.";
@@ -19,6 +15,8 @@
   let policies = [];
   let currentUser = null;
   let currentMatches = [];
+  let matchInfo = new Map(); // 정책 id → { reasons, warns, score }
+  let hiddenCount = 0;
 
   const $ = (id) => document.getElementById(id);
 
@@ -60,15 +58,6 @@
     return CATEGORIES.find((c) => c.re.test(p.name || "")) || CATEGORIES.find((c) => c.re.test(text)) || { name: "기타", cls: "cat-etc" };
   }
 
-  function matches(user, p) {
-    const ageOk = user.age >= p.minAge && user.age <= p.maxAge;
-    const regionOk = (p.regions || []).includes("전국") || (p.regions || []).includes(user.region);
-    const incomeOk = p.maxIncome === null || p.maxIncome === undefined || user.income <= p.maxIncome;
-    const empOk = (p.employment || []).includes(user.employment);
-    const houseOk = (p.housing || []).includes(user.housing);
-    return ageOk && regionOk && incomeOk && empOk && houseOk;
-  }
-
   let aiOn = false;
   function aiEnabled() { return aiOn; }
 
@@ -105,18 +94,64 @@
     $("personas").innerHTML = PERSONAS.map((p, i) =>
       `<button type="button" class="persona-btn" data-i="${i}">${esc(p.name)}<span>${esc(p.desc)}</span></button>`
     ).join("");
-    $("personas").addEventListener("click", (e) => {
-      const btn = e.target.closest(".persona-btn");
-      if (!btn) return;
-      const p = PERSONAS[btn.dataset.i];
-      document.querySelectorAll(".persona-btn").forEach((b) => b.classList.toggle("active", b === btn));
-      $("age").value = p.age;
-      $("region").value = p.region;
-      $("income").value = p.income;
-      $("employment").value = p.employment;
-      $("housing").value = p.housing;
-      search();
+  }
+  $("personas").addEventListener("click", (e) => {
+    const btn = e.target.closest(".persona-btn");
+    if (!btn) return;
+    const p = PERSONAS[btn.dataset.i];
+    writeForm({ hhSize: 1, hhIncome: null, school: "", marriage: "", interests: [], tags: [], showAll: false, sigungu: "", ...p });
+    document.querySelectorAll(".persona-btn").forEach((b) => b.classList.toggle("active", b === btn));
+    search();
+  });
+
+  // ===== 조건 입력 폼 =====
+  let REGIONS = null;
+  function fillSigungu(sido, selected) {
+    const list = (REGIONS && REGIONS.sigungu[sido]) || [];
+    $("sigungu").innerHTML = `<option value="">선택 안 함 (${esc(sido)} 전체)</option>` +
+      list.map(([code, name]) => `<option value="${esc(code)}">${esc(name)}</option>`).join("");
+    $("sigungu").value = list.some(([c]) => c === selected) ? selected : "";
+  }
+  $("region").addEventListener("change", () => fillSigungu($("region").value, ""));
+  function picked(groupId) { return [...$(groupId).querySelectorAll(".pick.on")].map((b) => b.dataset.v); }
+  function setPicked(groupId, values) {
+    $(groupId).querySelectorAll(".pick").forEach((b) => {
+      const on = (values || []).includes(b.dataset.v);
+      b.classList.toggle("on", on); b.setAttribute("aria-pressed", on);
     });
+  }
+  ["interests", "tags"].forEach((id) => $(id).addEventListener("click", (e) => {
+    const b = e.target.closest(".pick");
+    if (!b) return;
+    b.classList.toggle("on"); b.setAttribute("aria-pressed", b.classList.contains("on"));
+    document.querySelectorAll(".persona-btn").forEach((x) => x.classList.remove("active"));
+  }));
+  function readForm() {
+    const num = (id) => { const v = $(id).value.trim(); return v === "" ? null : parseInt(v, 10); };
+    return {
+      age: num("age"), income: num("income"),
+      region: $("region").value, sido: $("region").value, sigungu: $("sigungu").value,
+      employment: $("employment").value, job: $("employment").value,
+      housing: $("housing").value,
+      hhSize: parseInt($("hh-size").value, 10) || 1, hhIncome: num("hh-income"),
+      school: $("school").value, marriage: $("marriage").value,
+      interests: picked("interests"), tags: picked("tags"),
+      showAll: $("show-all").checked
+    };
+  }
+  function writeForm(u) {
+    if (u.age !== undefined && u.age !== null) $("age").value = u.age;
+    if (u.income !== undefined && u.income !== null) $("income").value = u.income;
+    if (u.region) { $("region").value = u.region; fillSigungu(u.region, u.sigungu || ""); }
+    if (u.employment) $("employment").value = u.employment;
+    if (u.housing) $("housing").value = u.housing;
+    if (u.hhSize) $("hh-size").value = String(Math.min(u.hhSize, 6));
+    if ("hhIncome" in u) $("hh-income").value = u.hhIncome ?? "";
+    if ("school" in u) $("school").value = u.school || "";
+    if ("marriage" in u) $("marriage").value = u.marriage || "";
+    if (u.interests) setPicked("interests", u.interests);
+    if (u.tags) setPicked("tags", u.tags);
+    if ("showAll" in u) $("show-all").checked = Boolean(u.showAll);
   }
 
   const PAGE_SIZE = 24;
@@ -124,31 +159,42 @@
   const reasonCache = new Map();
 
   function regionLabel(p) {
-    if ((p.regions || []).includes("전국")) return "전국";
-    return (p.regions || []).join("·") + (p.partial ? " 일부 지역" : "");
+    if (!p.source) return (p.regions || []).join("·");
+    if (p.nationwide) return "전국";
+    const names = (p.zips || []).map((z) => window.YbfMatch.sigunguName(z)).filter(Boolean);
+    const whole = p.wholeSido || [];
+    if (whole.length) return whole.join("·") + (whole.length < (p.regions || []).length ? " 등" : " 전체");
+    if (names.length === 1) return `${(p.regions || [])[0] || ""} ${names[0]}`.trim();
+    return `${(p.regions || []).join("·")} ${names.slice(0, 2).join("·")}${names.length > 2 ? ` 외 ${names.length - 2}곳` : ""}`.trim();
   }
   function cardHtml(p) {
+    const info = matchInfo.get(p.id) || { reasons: [], warns: [] };
     const meta = [p.org, regionLabel(p)].filter(Boolean).join(" · ");
     const reason = reasonCache.get(p.id);
+    const fit = info.reasons.slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("");
+    const warn = info.warns.slice(0, 2).map((w) => `<li>${esc(w)}</li>`).join("");
     return `
       <article class="card" data-id="${esc(p.id)}">
         <div class="card-top">
-          <h3>${esc(p.name)}</h3>
           <div class="badges"><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span>${deadlineBadge(p.deadline)}</div>
+          <h3>${esc(p.name)}</h3>
+          ${meta ? `<p class="card-meta">${esc(meta)}</p>` : ""}
         </div>
-        ${meta ? `<p class="card-meta">${esc(meta)}</p>` : ""}
         <p class="benefit">${esc(p.benefit)}</p>
-        ${p.incomeNote ? `<p class="card-note">소득 조건: ${esc(p.incomeNote)}</p>` : ""}
         <div class="why">
-          <div class="why-title">왜 나에게 해당될까요?</div>
+          <div class="why-title">왜 나에게 맞을까요?</div>
+          ${fit ? `<ul class="fit">${fit}</ul>` : ""}
           <div class="why-text${reason ? "" : " loading"}">${reason ? esc(reason) : aiEnabled() ? "AI가 분석 중..." : "조건 확인 중..."}</div>
+          ${warn ? `<ul class="warn">${warn}</ul>` : ""}
         </div>
         <div class="actions">
           <a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
           ${saveButton(p.id)}
         </div>
-        ${p.detailUrl && p.detailUrl !== p.url ? `<a class="detail-link" href="${esc(p.detailUrl)}" target="_blank" rel="noopener">온통청년에서 자세히 보기 →</a>` : ""}
-        <button type="button" class="ask-open">💬 이 정책, ${aiEnabled() ? "AI에게 " : ""}더 물어보기 <span>→</span></button>
+        <div class="card-foot">
+          ${p.detailUrl && p.detailUrl !== p.url ? `<a class="detail-link" href="${esc(p.detailUrl)}" target="_blank" rel="noopener">온통청년 상세 →</a>` : "<span></span>"}
+          <button type="button" class="ask-open">💬 ${aiEnabled() ? "AI에게 " : ""}물어보기</button>
+        </div>
       </article>`;
   }
   function filteredMatches() {
@@ -159,9 +205,10 @@
     currentFilter = "전체";
     shownCount = PAGE_SIZE;
     $("summary").innerHTML = list.length
-      ? `<div class="summary-row"><div><span class="count">${list.length.toLocaleString()}</span>개의 혜택을 받을 수 있어요<span class="swipe-hint">옆으로 넘겨보세요 →</span></div>
+      ? `<div class="summary-row"><div><span class="count">${list.length.toLocaleString()}</span>개의 혜택이 내 조건에 맞아요
+           <p class="summary-sub">전체 ${policies.length.toLocaleString()}개 중 자격이 맞는 정책만, 나에게 더 딱 맞는 순서로 보여줘요${hiddenCount ? ` · 참여형 정책 ${hiddenCount}개는 숨김 <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</p></div>
          <button type="button" class="share-btn" id="share-btn">🔗 결과 공유</button></div>`
-      : `조건에 맞는 혜택을 찾지 못했어요<br><span class="empty">나이나 소득 조건을 다시 확인해 주세요.</span>`;
+      : `조건에 맞는 혜택을 찾지 못했어요<br><span class="empty">필요한 분야를 더 고르거나, 학력·혼인 같은 조건을 확인해 주세요.${hiddenCount ? ` 참여형 정책 ${hiddenCount}개는 숨겨져 있어요. <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</span>`;
     renderFilters();
     renderCards();
   }
@@ -176,18 +223,6 @@
   }
   $("more").addEventListener("click", () => { shownCount += PAGE_SIZE; renderCards(); });
 
-  // 내 지역만 대상인 정책 → 전국 정책 → 일부 시·군·구 정책 순서, 같은 묶음 안에서는 마감이 가까운 순서
-  function rank(p) {
-    const local = !(p.regions || []).includes("전국");
-    const group = local && !p.partial ? 0 : !local ? 1 : 2;
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(p.deadline || "") ? p.deadline : "9999";
-    return [group, date];
-  }
-  function byRank(a, b) {
-    const x = rank(a), y = rank(b);
-    return x[0] - y[0] || x[1].localeCompare(y[1]);
-  }
-
   function setReason(id, text) {
     reasonCache.set(id, text);
     const card = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
@@ -199,17 +234,10 @@
 
   // AI 설명을 못 받았을 때: 입력값으로 맞는 조건을 문장으로 만들어요 (어떤 페르소나든 정확하게 나와요)
   function fallbackReason(p) {
-    const u = currentUser;
-    if (!u) return DEFAULT_REASON;
-    const parts = [];
-    if (p.maxAge >= 99) parts.push(p.minAge ? `만 ${p.minAge}세 이상 조건 충족` : "나이 제한 없음");
-    else parts.push(`만 ${p.minAge}~${p.maxAge}세 기준에 ${u.age}세가 해당`);
-    if (!(p.regions || []).includes("전국")) parts.push(p.partial ? `${u.region} 일부 시·군·구만 대상이라 거주지 확인 필요` : `${u.region} 거주 조건 충족`);
-    if (p.maxIncome !== null && p.maxIncome !== undefined) parts.push(`연소득 ${p.maxIncome.toLocaleString()}만 원 이하 조건 충족`);
-    else if (p.incomeNote) parts.push("소득 기준은 공고에서 확인 필요");
-    if ((p.employment || []).length < 3) parts.push(`${u.employment} 조건 충족`);
-    if ((p.housing || []).length < 4) parts.push(`${u.housing} 거주 조건 충족`);
-    return parts.join(" · ") + ". 세부 요건은 신청 페이지에서 확인해 주세요.";
+    const info = matchInfo.get(p.id);
+    if (!currentUser || !info) return DEFAULT_REASON;
+    if (!info.reasons.length) return "나이·지역 제한이 없는 정책이라 누구나 신청을 검토할 수 있어요.";
+    return "적힌 조건이 모두 맞아요. 세부 요건은 신청 페이지에서 확인해 주세요.";
   }
 
   async function loadReasons(list) {
@@ -393,10 +421,17 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("saved-modal").hidden) closeSaved(); });
 
   // ===== 결과 공유 링크 (조건만 주소에 담아요) =====
-  const SHARE_KEYS = ["age", "region", "income", "employment", "housing"];
+  // 조건을 주소에 담아요 (짧은 이름 → 폼 값)
+  const SHARE = { age: "age", region: "region", gu: "sigungu", income: "income", job: "employment", house: "housing", hh: "hhSize", hhi: "hhIncome", school: "school", mar: "marriage", need: "interests", tag: "tags", all: "showAll" };
   function shareUrl() {
     const url = new URL(location.href);
-    url.search = new URLSearchParams(SHARE_KEYS.map((k) => [k, String(currentUser[k])])).toString();
+    const q = new URLSearchParams();
+    Object.entries(SHARE).forEach(([k, f]) => {
+      const v = currentUser[f];
+      if (v === null || v === undefined || v === "" || v === false || (Array.isArray(v) && !v.length)) return;
+      q.set(k, Array.isArray(v) ? v.join(",") : v === true ? "1" : String(v));
+    });
+    url.search = q.toString();
     url.hash = "";
     return url.toString();
   }
@@ -413,40 +448,43 @@
   $("summary").addEventListener("click", (e) => { if (e.target.closest("#share-btn")) copyShareLink(); });
   function applyUrlConditions() {
     const q = new URLSearchParams(location.search);
-    if (!SHARE_KEYS.every((k) => q.has(k))) return false;
+    if (!q.has("age") || !q.has("income") || !q.has("region")) return false;
     const age = parseInt(q.get("age"), 10), income = parseInt(q.get("income"), 10);
-    const sel = { region: q.get("region"), employment: q.get("employment"), housing: q.get("housing") };
-    const valid = Number.isInteger(age) && Number.isInteger(income) && income >= 0 &&
-      Object.entries(sel).every(([k, v]) => [...$(k).options].some((o) => o.value === v));
-    if (!valid) return false;
-    $("age").value = age; $("income").value = income;
-    Object.entries(sel).forEach(([k, v]) => { $(k).value = v; });
+    if (!Number.isInteger(age) || !Number.isInteger(income) || income < 0) return false;
+    const inSelect = (id, v) => [...$(id).options].some((o) => o.value === v);
+    const u = { age, income, region: q.get("region"), sigungu: q.get("gu") || "", employment: q.get("job") || "재직", housing: q.get("house") || "월세",
+      hhSize: parseInt(q.get("hh"), 10) || 1, hhIncome: q.has("hhi") ? parseInt(q.get("hhi"), 10) : null,
+      school: q.get("school") || "", marriage: q.get("mar") || "",
+      interests: (q.get("need") || "").split(",").filter(Boolean), tags: (q.get("tag") || "").split(",").filter(Boolean), showAll: q.get("all") === "1" };
+    if (!inSelect("region", u.region) || !inSelect("employment", u.employment) || !inSelect("housing", u.housing)) return false;
+    writeForm(u);
     search();
     return true;
   }
 
   function search() {
-    const age = parseInt($("age").value, 10);
-    const income = parseInt($("income").value, 10);
-    if (Number.isNaN(age) || Number.isNaN(income)) {
+    const u = readForm();
+    if (u.age === null || Number.isNaN(u.age) || u.income === null || Number.isNaN(u.income)) {
       toast("나이와 연소득을 입력해 주세요");
+      (u.age === null ? $("age") : $("income")).focus();
       return;
     }
-    currentUser = {
-      age, income,
-      region: $("region").value,
-      employment: $("employment").value,
-      housing: $("housing").value
-    };
-    currentMatches = policies.filter((p) => matches(currentUser, p)).sort(byRank);
+    currentUser = u;
+    const { list, hidden } = window.YbfMatch.findMatches(u, policies);
+    currentMatches = list.map((x) => x.p);
+    matchInfo = new Map(list.map((x) => [x.p.id, x.r]));
+    hiddenCount = hidden;
     reasonCache.clear();
     try { history.replaceState(null, "", shareUrl()); } catch (e) { /* file:// 등에서는 무시 */ }
     renderResults();
-    $("summary").scrollIntoView({ behavior: "smooth", block: "start" });
+    $("result-area").scrollIntoView({ behavior: "smooth", block: "start" });
   }
+  $("summary").addEventListener("click", (e) => {
+    if (e.target.closest("#show-hidden")) { $("show-all").checked = true; search(); }
+  });
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); search(); });
-  $("form").addEventListener("input", () => {
+  $("form").addEventListener("change", () => {
     document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
   });
 
@@ -477,7 +515,10 @@
     else if (thousand) user.income = Math.round(parseFloat(thousand[1]) * 1000);
     else if (manwon) user.income = parseInt(manwon[1], 10);
 
-    if (/취준|취업\s*준비|구직|백수|무직|일\s*(?:을|자리)?\s*(?:구하|찾)/.test(t)) user.employment = "구직";
+    if (/창업/.test(t)) user.employment = "창업준비";
+    else if (/프리랜서/.test(t)) user.employment = "프리랜서";
+    else if (/자영업|가게\s*(를|을)?\s*(운영|하)|사장/.test(t)) user.employment = "자영업";
+    else if (/취준|취업\s*준비|구직|백수|무직|일\s*(?:을|자리)?\s*(?:구하|찾)/.test(t)) user.employment = "구직";
     else if (/대학|학생|휴학|대학원/.test(t)) user.employment = "학생";
     else if (/직장|회사|재직|근무|일하|알바|사회\s*초년|사원|다니/.test(t)) user.employment = "재직";
 
@@ -487,6 +528,19 @@
     else if (/자가|내\s*집|집\s*(?:이|을)?\s*(?:있|샀)/.test(t)) user.housing = "자가";
 
     if (user.income === null && user.employment && user.employment !== "재직") user.income = 0;
+    // 시·군·구 이름이 있으면 찾아요 (예: 마포구, 수원시 영통구)
+    if (REGIONS) {
+      for (const [sido, list] of Object.entries(REGIONS.sigungu)) {
+        if (user.region && user.region !== sido) continue;
+        const hit = list.find(([, n]) => { const last = n.split(" ").pop(); return last.length >= 2 && t.includes(last) && !/^(중구|동구|서구|남구|북구)$/.test(last) || t.includes(n); });
+        if (hit) { user.region = sido; user.sigungu = hit[0]; break; }
+      }
+    }
+    if (/대학원/.test(t)) user.school = "대학원";
+    else if (/대학생|대학\s*(다니|재학)|휴학/.test(t)) user.school = "대학 재학";
+    else if (/고등학생|고3/.test(t)) user.school = "고등학생";
+    if (/기혼|결혼했|신혼|남편|아내|와이프/.test(t)) user.marriage = "기혼";
+    else if (/미혼|싱글|솔로/.test(t)) user.marriage = "미혼";
     return user;
   }
 
@@ -508,7 +562,7 @@
         const data = await postApi({ mode: "parse", text });
         if (data && data.user && typeof data.user === "object" && Object.values(data.user).some((v) => v !== null)) {
           const u = data.user;
-          const ok = { region: ["서울", "경기", "인천", "부산", "기타"], employment: ["재직", "구직", "학생"], housing: ["월세", "전세", "자가", "부모님집"] };
+          const ok = { region: [...$("region").options].map((o) => o.value), employment: [...$("employment").options].map((o) => o.value), housing: [...$("housing").options].map((o) => o.value) };
           parsed = {
             age: Number.isInteger(u.age) && u.age > 0 ? u.age : null,
             income: typeof u.income === "number" && u.income >= 0 ? Math.round(u.income) : null,
@@ -530,7 +584,9 @@
     document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
 
     if (parsed.age !== null) $("age").value = parsed.age;
-    if (parsed.region !== null) $("region").value = parsed.region;
+    if (parsed.region !== null) { $("region").value = parsed.region; fillSigungu(parsed.region, local.sigungu || ""); }
+    if (local.school) $("school").value = local.school;
+    if (local.marriage) $("marriage").value = local.marriage;
     if (parsed.income !== null) $("income").value = parsed.income;
     if (parsed.employment !== null) $("employment").value = parsed.employment;
     if (parsed.housing !== null) $("housing").value = parsed.housing;
@@ -538,7 +594,7 @@
     const missing = Object.keys(FIELD_LABELS).filter((k) => parsed[k] === null || parsed[k] === undefined);
     const known = [
       parsed.age !== null ? parsed.age + "세" : null,
-      parsed.region,
+      parsed.region ? parsed.region + (local.sigungu ? " " + window.YbfMatch.sigunguName(local.sigungu) : "") : null,
       parsed.income !== null ? "연 " + Number(parsed.income).toLocaleString() + "만 원" : null,
       parsed.employment,
       parsed.housing
@@ -553,7 +609,7 @@
       $(mustHave[0]).focus();
       return;
     }
-    if (missing.length) toast(missing.map((k) => FIELD_LABELS[k]).join(", ") + "은(는) 기본값으로 찾았어요");
+    if (missing.length) toast(missing.map((k) => FIELD_LABELS[k]).join(", ") + "은(는) 기본값으로 두었어요. 아래에서 확인해 주세요");
     search();
   }
 
@@ -627,6 +683,11 @@
     }
     renderPersonas();
     try {
+      const r = await fetch("data/regions.json");
+      if (r.ok) { REGIONS = await r.json(); window.YbfMatch.setRegions(REGIONS); }
+    } catch (e) { /* 시·군·구 없이 동작 */ }
+    fillSigungu($("region").value, "");
+    try {
       // 온통청년 실제 데이터가 있으면 그걸 쓰고, 없으면 예시 데이터(15건)를 써요
       let live = null;
       try {
@@ -643,7 +704,6 @@
         $("data-source").textContent = "정책 데이터: 팀이 직접 정리한 예시 정책 15건";
       }
       $("stat-policies").textContent = policies.length.toLocaleString();
-      $("stat-cats").textContent = new Set(policies.map((p) => categoryOf(p).name)).size;
       renderSavedCount();
       if (applyUrlConditions()) toast("공유받은 조건으로 찾았어요");
     } catch (err) {

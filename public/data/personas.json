@@ -1,7 +1,7 @@
 [
-  { "name": "민지", "desc": "입사 1년 차 직장인", "age": 27, "region": "서울", "income": 3000, "employment": "재직", "housing": "월세" },
-  { "name": "준호", "desc": "취업 준비생", "age": 24, "region": "경기", "income": 0, "employment": "구직", "housing": "부모님집" },
-  { "name": "서연", "desc": "자취하는 대학생", "age": 22, "region": "서울", "income": 500, "employment": "학생", "housing": "월세" },
-  { "name": "태현", "desc": "전세 사는 직장인", "age": 31, "region": "서울", "income": 4500, "employment": "재직", "housing": "전세" },
-  { "name": "도윤", "desc": "지방 사회초년생", "age": 29, "region": "부산", "income": 1800, "employment": "재직", "housing": "월세" }
+  { "name": "민지", "desc": "마포구 월세 사는 직장인", "age": 27, "region": "서울", "sigungu": "11440", "income": 3000, "employment": "재직", "housing": "월세", "hhSize": 1, "school": "대학 졸업", "marriage": "미혼", "interests": ["주거", "금융"], "tags": ["중소기업", "여성"] },
+  { "name": "준호", "desc": "수원 사는 취업 준비생", "age": 24, "region": "경기", "sigungu": "41117", "income": 0, "employment": "구직", "housing": "부모님집", "hhSize": 4, "hhIncome": 6500, "school": "대학 졸업", "marriage": "미혼", "interests": ["취업"], "tags": [] },
+  { "name": "서연", "desc": "관악구 자취 대학생", "age": 22, "region": "서울", "sigungu": "11620", "income": 500, "employment": "학생", "housing": "월세", "hhSize": 1, "school": "대학 재학", "marriage": "미혼", "interests": ["주거", "문화"], "tags": ["여성"] },
+  { "name": "태현", "desc": "송파구 전세 신혼부부", "age": 31, "region": "서울", "sigungu": "11710", "income": 4500, "employment": "재직", "housing": "전세", "hhSize": 2, "hhIncome": 8000, "school": "대학 졸업", "marriage": "기혼", "interests": ["주거", "금융"], "tags": [] },
+  { "name": "도윤", "desc": "부산 사회초년생", "age": 29, "region": "부산", "sigungu": "26350", "income": 1800, "employment": "재직", "housing": "월세", "hhSize": 1, "school": "고졸", "marriage": "미혼", "interests": ["주거", "취업"], "tags": ["중소기업"] }
 ]

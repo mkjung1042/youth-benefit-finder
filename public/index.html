@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <meta name="theme-color" content="#3182F6">
 <title>청년혜택 찾기 — 한 문장으로 찾는 청년 정책</title>
-<meta name="description" content="나이·지역·소득·일·사는 곳을 한 문장으로 말하면 받을 수 있는 청년 정책과 그 이유를 알려주는 서비스">
+<meta name="description" content="온통청년 실제 정책 데이터로, 내 나이·동네·소득·학력·가구에 딱 맞는 청년 혜택만 골라주는 서비스">
 <meta property="og:title" content="청년혜택 찾기">
 <meta property="og:description" content="한 문장이면, 받을 수 있는 청년 혜택을 찾아드려요">
 <meta property="og:type" content="website">
@@ -27,73 +27,153 @@
   </div>
 </nav>
 
-<header class="hero">
-  <div class="wrap hero-in">
-    <span class="pill">Built with Kiro · AI 정책 추천</span>
-    <h1>받을 수 있었는데,<br>몰라서 못 받은 혜택</h1>
-    <p class="hero-sub">한 문장이면, 내가 받을 수 있는 <span class="hl">청년 혜택</span>을 찾아드려요</p>
-    <section class="smart">
-      <p class="smart-title" id="smart-title">한 문장으로 말해보세요</p>
-      <p class="smart-desc">나이, 지역, 소득, 일, 사는 곳을 편하게 써 주시면 조건을 알아서 채워드려요</p>
-      <div class="smart-row">
-        <input type="text" id="smart-input" maxlength="300" placeholder="예: 27살이고 서울에서 월세 사는 직장인이야. 연봉은 3천">
-        <button type="button" id="smart-btn">찾기</button>
-      </div>
-      <p class="smart-result" id="smart-result"></p>
-    </section>
-    <div class="persona-line">
-      <p class="section-title">예시로 체험해보기</p>
-      <div class="personas" id="personas"></div>
+<header class="landing" id="top">
+  <div class="landing-bg" aria-hidden="true"><span class="blob b1"></span><span class="blob b2"></span><span class="blob b3"></span></div>
+  <div class="landing-in">
+    <span class="pill">온통청년 실제 정책 데이터 · AI 설명</span>
+    <h1>받을 수 있었는데,<br><span class="hl">몰라서 못 받은</span> 혜택</h1>
+    <p class="landing-sub">청년 정책은 1,000개가 넘는데, 나에게 맞는 건 몇 개뿐이에요.<br>내 상황을 알려주면 <b>딱 맞는 혜택만</b> 골라드려요.</p>
+    <div class="landing-cta">
+      <a class="cta-primary" href="#find">내 혜택 찾기</a>
+      <a class="cta-ghost" href="#how">어떻게 골라주나요?</a>
     </div>
-    <ul class="hero-stats">
-      <li><b id="stat-policies">15</b>개 청년 정책</li>
-      <li><b id="stat-cats">4</b>개 분야</li>
-      <li><b>5</b>가지 조건으로 매칭</li>
+    <ul class="landing-stats">
+      <li><b id="stat-policies">1,306</b><span>신청 가능한 청년 정책</span></li>
+      <li><b>256</b><span>시·군·구 단위 지역 비교</span></li>
+      <li><b>12</b><span>가지 자격 조건으로 매칭</span></li>
     </ul>
   </div>
+  <a class="scroll-cue" href="#find" aria-label="아래로 내려서 찾기 시작"><span></span></a>
 </header>
 
-<section class="steps wrap" aria-label="이용 방법">
-  <div class="step"><span class="step-num">1</span><div><b>상황을 한 문장으로</b><p>나이·지역·소득·일·사는 곳을 편하게 써요</p></div></div>
-  <div class="step"><span class="step-num">2</span><div><b>맞는 정책만 골라요</b><p>조건을 규칙으로 정확하게 비교해요</p></div></div>
-  <div class="step"><span class="step-num">3</span><div><b>이유와 신청까지</b><p>왜 해당되는지 설명하고 신청 페이지로 연결해요</p></div></div>
+<section class="steps wrap" id="how" aria-label="이용 방법">
+  <div class="step"><span class="step-num">1</span><div><b>내 상황 말하기</b><p>한 문장으로 쓰거나 예시 인물을 골라요</p></div></div>
+  <div class="step"><span class="step-num">2</span><div><b>조건 다듬기</b><p>동네·학력·가구·필요한 분야까지 넣을수록 정확해져요</p></div></div>
+  <div class="step"><span class="step-num">3</span><div><b>딱 맞는 혜택만</b><p>자격이 맞는 정책만, 나에게 맞는 순서로 보여줘요</p></div></div>
 </section>
 
-<main class="wrap">
-  <h2 class="block-title">조건 직접 입력하기</h2>
+<section class="find wrap" id="find">
+  <p class="stage">STEP 1</p>
+  <h2 class="block-title">내 상황을 알려주세요</h2>
+  <section class="smart">
+    <p class="smart-title" id="smart-title">한 문장으로 말해보세요</p>
+    <p class="smart-desc">나이, 사는 곳, 소득, 하는 일, 집 형태를 편하게 써 주시면 아래 조건을 채워드려요</p>
+    <div class="smart-row">
+      <input type="text" id="smart-input" maxlength="300" placeholder="예: 27살 마포구 월세 사는 직장인, 연봉 3천">
+      <button type="button" id="smart-btn">조건 채우기</button>
+    </div>
+    <p class="smart-result" id="smart-result"></p>
+  </section>
+  <div class="persona-line">
+    <p class="section-title">또는 예시 인물로 체험해보기</p>
+    <div class="personas" id="personas"></div>
+  </div>
+</section>
+
+<main class="wrap" id="conditions">
+  <p class="stage">STEP 2</p>
+  <h2 class="block-title">조건을 확인하고 더 정확하게</h2>
   <div class="input-grid">
-    <form class="form-card" id="form">
-      <div class="grid">
-        <div>
-          <label for="age">나이</label>
-          <input type="number" id="age" min="15" max="80" placeholder="예: 27" required>
+    <form class="form-card" id="form" novalidate>
+      <fieldset class="fs">
+        <legend>기본 정보 <em>필수</em></legend>
+        <div class="grid g3">
+          <div>
+            <label for="age">만 나이</label>
+            <input type="number" id="age" min="15" max="80" placeholder="예: 27" required>
+          </div>
+          <div>
+            <label for="region">시·도</label>
+            <select id="region">
+              <option>서울</option><option>경기</option><option>인천</option><option>부산</option><option>대구</option><option>광주</option><option>대전</option><option>울산</option><option>세종</option><option>강원</option><option>충북</option><option>충남</option><option>전북</option><option>전남</option><option>경북</option><option>경남</option><option>제주</option>
+            </select>
+          </div>
+          <div>
+            <label for="sigungu">시·군·구</label>
+            <select id="sigungu"><option value="">선택 안 함</option></select>
+          </div>
+          <div>
+            <label for="employment">하는 일</label>
+            <select id="employment">
+              <option value="재직">직장인 (재직)</option><option value="구직">취업 준비 (미취업)</option><option value="학생">학생</option>
+              <option value="자영업">자영업</option><option value="프리랜서">프리랜서</option><option value="일용·단기">일용·단기 근로</option>
+              <option value="창업준비">창업 준비</option><option value="농업">농·어업</option>
+            </select>
+          </div>
+          <div>
+            <label for="housing">사는 집</label>
+            <select id="housing">
+              <option>월세</option><option>전세</option><option>자가</option><option value="부모님집">부모님 집</option><option value="기숙사·기타">기숙사·기타</option>
+            </select>
+          </div>
+          <div>
+            <label for="income">내 연소득 <small>(만원)</small></label>
+            <input type="number" id="income" min="0" placeholder="예: 3000" required>
+          </div>
         </div>
-        <div>
-          <label for="region">지역</label>
-          <select id="region">
-            <option>서울</option><option>경기</option><option>인천</option><option>부산</option><option>대구</option><option>광주</option><option>대전</option><option>울산</option><option>세종</option><option>강원</option><option>충북</option><option>충남</option><option>전북</option><option>전남</option><option>경북</option><option>경남</option><option>제주</option><option>기타</option>
-          </select>
+      </fieldset>
+
+      <fieldset class="fs">
+        <legend>가구·학력·혼인 <em>정확도 ↑</em></legend>
+        <div class="grid g4">
+          <div>
+            <label for="hh-size">가구원 수</label>
+            <select id="hh-size"><option value="1">1명 (혼자)</option><option value="2">2명</option><option value="3">3명</option><option value="4">4명</option><option value="5">5명</option><option value="6">6명 이상</option></select>
+          </div>
+          <div>
+            <label for="hh-income">가구 연소득 <small>(만원, 선택)</small></label>
+            <input type="number" id="hh-income" min="0" placeholder="혼자면 비워도 돼요">
+          </div>
+          <div>
+            <label for="school">학력</label>
+            <select id="school">
+              <option value="">선택 안 함</option><option>고등학생</option><option>고졸 예정</option><option>고졸</option><option>대학 재학</option><option>대학 졸업예정</option><option>대학 졸업</option><option>대학원</option><option>고졸 미만</option>
+            </select>
+          </div>
+          <div>
+            <label for="marriage">혼인</label>
+            <select id="marriage"><option value="">선택 안 함</option><option>미혼</option><option>기혼</option></select>
+          </div>
         </div>
-        <div>
-          <label for="income">연소득 (만원)</label>
-          <input type="number" id="income" min="0" placeholder="예: 3000" required>
+        <p class="hint">기준 중위소득(2026년, 가구원 수별)으로 소득 조건을 계산해요. 학력·혼인을 고르지 않으면 그 조건이 있는 정책은 빼고 보여줘요.</p>
+      </fieldset>
+
+      <fieldset class="fs">
+        <legend>무엇이 필요하세요? <em>여러 개 선택</em></legend>
+        <div class="chip-group" id="interests" role="group" aria-label="필요한 분야">
+          <button type="button" class="pick" data-v="주거">🏠 주거비</button>
+          <button type="button" class="pick" data-v="취업">💼 취업·일자리</button>
+          <button type="button" class="pick" data-v="창업">🚀 창업</button>
+          <button type="button" class="pick" data-v="교육">📚 교육·자기계발</button>
+          <button type="button" class="pick" data-v="금융">💰 금융·생활비</button>
+          <button type="button" class="pick" data-v="건강">🩺 건강·마음</button>
+          <button type="button" class="pick" data-v="문화">🎨 문화·여가</button>
         </div>
-        <div>
-          <label for="employment">취업 상태</label>
-          <select id="employment">
-            <option>재직</option><option>구직</option><option>학생</option>
-          </select>
+        <p class="hint">고르지 않으면 모든 분야를 보여줘요.</p>
+      </fieldset>
+
+      <fieldset class="fs">
+        <legend>해당되는 것 <em>있으면 선택</em></legend>
+        <div class="chip-group" id="tags" role="group" aria-label="해당 사항">
+          <button type="button" class="pick" data-v="중소기업">중소기업 재직</button>
+          <button type="button" class="pick" data-v="여성">여성</button>
+          <button type="button" class="pick" data-v="기초수급">기초생활수급</button>
+          <button type="button" class="pick" data-v="한부모">한부모가정</button>
+          <button type="button" class="pick" data-v="장애인">장애인</button>
+          <button type="button" class="pick" data-v="농업인">농어업인</button>
+          <button type="button" class="pick" data-v="군인">군 복무 중</button>
+          <button type="button" class="pick" data-v="지역인재">지역인재 (지방대 졸업)</button>
+          <button type="button" class="pick" data-v="자녀">자녀 있음·임신 중</button>
+          <button type="button" class="pick" data-v="예술인">예술 활동</button>
+          <button type="button" class="pick" data-v="가족돌봄">가족을 돌봄</button>
+          <button type="button" class="pick" data-v="자립준비">자립준비청년</button>
         </div>
-        <div class="full">
-          <label for="housing">주거 형태</label>
-          <select id="housing">
-            <option>월세</option><option>전세</option><option>자가</option><option>부모님집</option>
-          </select>
-        </div>
-      </div>
-      <button type="submit" class="primary-btn">내 혜택 찾기</button>
+      </fieldset>
+
+      <label class="check"><input type="checkbox" id="show-all"> 행사·위원 모집 같은 참여형 정책도 함께 보기</label>
+      <button type="submit" class="primary-btn">딱 맞는 혜택 찾기</button>
     </form>
-    <section class="calc">
+    <aside class="calc">
       <p class="calc-title">💰 연봉 계산기</p>
       <p class="calc-desc">시급이나 월급만 알아도 괜찮아요. 연봉으로 바꿔서 연소득 칸에 넣어드려요</p>
       <div class="calc-row">
@@ -111,20 +191,22 @@
         <span class="calc-hint">시급은 근무 일수와 시간을 꼭 입력해 주세요</span>
       </div>
       <p class="calc-result" id="calc-result"></p>
-    </section>
+    </aside>
   </div>
 
-
-  <div id="summary"></div>
-  <div id="filters" class="filters" role="group" aria-label="분류로 걸러보기"></div>
-  <div id="results"></div>
-  <button type="button" class="more-btn" id="more" hidden></button>
+  <section class="result-area" id="result-area">
+    <p class="stage">STEP 3</p>
+    <div id="summary"></div>
+    <div id="filters" class="filters" role="group" aria-label="분류로 걸러보기"></div>
+    <div id="results"></div>
+    <button type="button" class="more-btn" id="more" hidden></button>
+  </section>
 </main>
 
 <footer class="site-footer wrap">
   <p>AI 상태: <span id="ai-status"></span></p>
   <p class="data-source" id="data-source"></p>
-  <p>정책 정보는 2026년 기준으로 정리한 15건이며, 자격 조건은 단순화했어요. 신청 전에 꼭 공식 신청 페이지에서 확인해 주세요.</p>
+  <p>자격 판단은 온통청년에 등록된 조건과 정책 이름·내용을 바탕으로 한 참고용이에요. 신청 전에 꼭 공식 신청 페이지에서 확인해 주세요.</p>
   <p>2026 유한대학교 AWS KIROTHON · 팀 줍줍</p>
 </footer>
 
@@ -166,6 +248,7 @@
 
 <div id="toast"></div>
 
+<script src="js/match.js"></script>
 <script src="js/app.js"></script>
 </body>
 </html>

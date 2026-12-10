@@ -1,32 +1,26 @@
-// tmp/youth-all.json(온통청년 원본) → public/data/policies-live.json(화면용)
-// 신청이 끝난 정책은 빼고, 지금 화면의 매칭 형식(나이·지역·소득·취업·주거)으로 바꿉니다.
+// tmp/youth-all.json(온통청년 원본) → public/data/policies-live.json(화면용) + public/data/regions.json
+// 신청이 끝난 정책은 빼고, 온통청년이 주는 자격 항목(지역·나이·소득·취업·학력·혼인·특화 대상)을
+// 화면에서 바로 비교할 수 있는 형태로 바꿉니다.
 import { readFileSync, writeFileSync } from "node:fs";
+import { SIGUNGU, OLD_CODES, WHOLE_SIDO } from "./regions.js";
 
 const SRC = new URL("../tmp/youth-all.json", import.meta.url);
 const OUT = new URL("../public/data/policies-live.json", import.meta.url);
+const OUT_REGIONS = new URL("../public/data/regions.json", import.meta.url);
 const raw = JSON.parse(readFileSync(SRC, "utf8"));
 
 const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ""); // 한국 날짜
 
-// 법정동 시도 코드 앞 2자리 → 화면의 지역 이름 (12: 전남광주통합특별시)
-const SIDO = {
-  11: ["서울"], 26: ["부산"], 27: ["대구"], 28: ["인천"], 29: ["광주"], 30: ["대전"], 31: ["울산"], 36: ["세종"],
-  41: ["경기"], 42: ["강원"], 51: ["강원"], 43: ["충북"], 44: ["충남"], 45: ["전북"], 52: ["전북"],
-  46: ["전남"], 12: ["광주", "전남"], 47: ["경북"], 48: ["경남"], 50: ["제주"]
-};
-const ALL_EMP = ["재직", "구직", "학생"];
-const ALL_HOUSE = ["월세", "전세", "자가", "부모님집"];
-const JOB = {
-  "0013001": ["재직"], "0013002": ["재직"], "0013004": ["재직"], "0013005": ["재직"], "0013007": ["재직"], "0013008": ["재직"],
-  "0013003": ["구직", "학생"], "0013006": ["구직"]
-};
-const CATEGORY = [
-  [/주거/, "주거"], [/일자리/, "일자리"], [/교육/, "교육"], [/금융|복지|문화/, "복지·문화"], [/참여|기반|권리/, "참여"]
-];
+// ---------- 온통청년 코드 (청년정책 통합검색 화면의 항목 순서와 같아요) ----------
+const ANY = { job: "0013010", school: "0049010", marriage: "0055003", sbiz: "0014010" };
+const OTHER = { job: "0013009", school: "0049009", sbiz: "0014009" }; // '기타'는 제한으로 보지 않아요
+// 정책 제공 방법: 인프라 구축·정보 제공·규제는 개인이 직접 받는 혜택이 아니에요
+const NOT_PERSONAL = new Set(["0042001", "0042011", "0042012"]);
+
+const CATEGORY = [[/주거/, "주거"], [/일자리/, "일자리"], [/교육/, "교육"], [/금융|복지|문화/, "복지·문화"], [/참여|기반|권리/, "참여"]];
+const BULLETS = "○●◦•❍❏□■▶▷▸►◆◇";
 
 const clean = (s) => String(s ?? "").replace(/\s+/g, " ").trim();
-// "○ 지원내용 : ..." 같은 머리표·항목 이름을 떼서 카드에 읽기 좋게 만들어요
-const BULLETS = "○●◦•❍❏□■▶▷▸►◆◇";
 const tidy = (s) => clean(String(s ?? "").replace(/\p{Co}/gu, " "))
   .replace(new RegExp(`^[\\s${BULLETS}\\-–※>]+`), "")
   .replace(/^(지원\s*내용|사업\s*내용|지원\s*규모|내용)\s*[:：]\s*/, "")
@@ -35,14 +29,49 @@ const tidy = (s) => clean(String(s ?? "").replace(/\p{Co}/gu, " "))
 const cut = (s, n) => (s.length > n ? s.slice(0, n - 1).trimEnd() + "…" : s);
 const ymd = (s) => (/^\d{8}$/.test(s) ? `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}` : null);
 const isEmpty = (s) => !s || s === "-" || s === "해당없음" || s === "없음";
+const codes = (s) => clean(s).split(",").map((x) => x.trim()).filter(Boolean);
+// 코드 목록이 '제한 없음'이면 null, 아니면 제한된 코드 목록
+const restricted = (list, any, other) => (!list.length || list.includes(any) || (other && list.includes(other)) ? null : list);
 
-// 시도마다 전체 시군구 코드 모으기 (전국 대상 정책에 모든 코드가 들어 있어요)
-const fullSido = {};
-for (const p of raw.policies) {
-  for (const z of clean(p.zipCd).split(",").filter(Boolean)) (fullSido[z.slice(0, 2)] ??= new Set()).add(z);
+// ---------- 지역 ----------
+const KNOWN = new Map(); // 코드 → [시도, 시군구]
+for (const [sido, list] of Object.entries(SIGUNGU)) for (const [code, name] of list) KNOWN.set(code, [sido, name]);
+for (const [now, olds] of Object.entries(OLD_CODES)) for (const old of olds) if (!KNOWN.has(old)) KNOWN.set(old, [KNOWN.get(now)[0], null]);
+for (const [code, sido] of Object.entries(WHOLE_SIDO)) KNOWN.set(code, [sido, null]);
+// 정책 이름에 지역이 분명히 적혀 있으면(예: "화순군 만원임대주택") 그 지역 정책으로 봐요.
+// 온통청년에 전국 코드가 모두 붙어 있어도 실제로는 한 지역 정책인 경우가 있어서예요.
+const NAME_TO_CODES = new Map();
+const nameCount = {};
+for (const list of Object.values(SIGUNGU)) for (const [, n] of list) { const k = n.split(" ")[0]; nameCount[k] = (nameCount[k] || 0) + 1; }
+for (const [sido, list] of Object.entries(SIGUNGU)) for (const [code, n] of list) {
+  const k = n.split(" ")[0];
+  if (nameCount[k] > 1 && !/시$/.test(k)) continue; // 중구·동구처럼 여러 곳에 있는 이름은 건너뛰어요
+  if (!NAME_TO_CODES.has(k)) NAME_TO_CODES.set(k, { sido, codes: [] });
+  NAME_TO_CODES.get(k).codes.push(code);
+}
+const SIDO_NAMES = { 서울: "서울", 부산: "부산", 대구: "대구", 인천: "인천", 광주: "광주", 대전: "대전", 울산: "울산", 세종: "세종", 경기: "경기", 강원: "강원", 충북: "충북", 충남: "충남", 전북: "전북", 전남: "전남", 경북: "경북", 경남: "경남", 제주: "제주" };
+function regionFromName(name) {
+  const head = name.replace(/^\s*(\(.*?\)|\[.*?\]|20\d\d년?)\s*/g, "").trim();
+  for (const [k, v] of NAME_TO_CODES) if (new RegExp(`(^|[\\s(])${k}`).test(name) && k.length >= 2) return { sido: v.sido, codes: v.codes };
+  const m = head.match(/^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(특별시|광역시|도|시|형|청년|\s)/);
+  if (m) return { sido: SIDO_NAMES[m[1]], codes: SIGUNGU[SIDO_NAMES[m[1]]].map(([c]) => c) };
+  return null;
+}
+// 무엇이 필요한지(관심 분야)로 고를 수 있게 묶어요
+function interestOf(category, sub) {
+  if (category === "주거") return "주거";
+  if (/창업/.test(sub)) return "창업";
+  if (/취업|재직자|권익보호/.test(sub)) return "취업";
+  if (category === "교육" || /국제교류/.test(sub)) return "교육";
+  if (/금융/.test(sub)) return "금융";
+  if (/건강/.test(sub)) return "건강";
+  if (/문화|예술/.test(sub)) return "문화";
+  return "참여";
 }
 
-let dropped = { closed: 0, expired: 0, noRegion: 0 };
+let unknownCodes = new Set();
+let dropped = { closed: 0, expired: 0, duplicate: 0 };
+let fixedByName = 0;
 const out = [];
 for (const p of raw.policies) {
   const name = clean(String(p.plcyNm ?? "").replace(/\p{Co}/gu, ""));
@@ -53,69 +82,95 @@ for (const p of raw.policies) {
   const bizEnd = clean(p.bizPrdEndYmd);
   if (/^\d{8}$/.test(bizEnd) && bizEnd < today) { dropped.expired++; continue; }
 
-  // 2) 지역
-  const zips = clean(p.zipCd).split(",").filter(Boolean);
-  const sidoCodes = [...new Set(zips.map((z) => z.slice(0, 2)))];
-  if (!sidoCodes.length) { dropped.noRegion++; continue; }
-  const nationwide = sidoCodes.length >= 15;
-  const regions = nationwide ? ["전국"] : [...new Set(sidoCodes.flatMap((c) => SIDO[c] || []))];
-  if (!regions.length) { dropped.noRegion++; continue; }
-  const partial = !nationwide && sidoCodes.some((c) => zips.filter((z) => z.startsWith(c)).length < (fullSido[c]?.size || 0) * 0.9);
+  // 2) 지역: 시도 15곳 이상이면 전국, 아니면 시군구 코드 목록을 그대로 둬요
+  let zips = codes(p.zipCd);
+  zips.forEach((z) => { if (!KNOWN.has(z)) unknownCodes.add(z); });
+  const sidos = [...new Set(zips.map((z) => KNOWN.get(z)?.[0]).filter(Boolean))];
+  let nationwide = new Set(zips.map((z) => z.slice(0, 2))).size >= 15;
+  if (nationwide) {
+    const byName = regionFromName(name);
+    if (byName) { nationwide = false; zips = byName.codes; sidos.splice(0, sidos.length, byName.sido); fixedByName++; }
+  }
+  const wholeSido = sidos.filter((s) => zips.includes(Object.keys(WHOLE_SIDO).find((c) => WHOLE_SIDO[c] === s)) ||
+    SIGUNGU[s].every(([c]) => zips.includes(c) || (OLD_CODES[c] || []).some((o) => zips.includes(o))));
 
   // 3) 나이 (0이나 99 같은 값은 '제한 없음')
   let minAge = parseInt(p.sprtTrgtMinAge, 10) || 0;
   let maxAge = parseInt(p.sprtTrgtMaxAge, 10) || 0;
-  if (!maxAge || maxAge >= 99) { minAge = minAge || 0; maxAge = 99; }
+  if (!maxAge || maxAge >= 99) maxAge = 99;
 
-  // 4) 소득: 연소득 상한이 숫자로 있을 때만 걸러요. 나머지는 안내 문구로 보여줘요.
-  let maxIncome = null, incomeNote = "";
+  // 4) 소득
+  let maxIncome = null, incomeNote = "", medianPct = null;
   if (p.earnCndSeCd === "0043002") {
     const mx = parseInt(p.earnMaxAmt, 10) || 0, mn = parseInt(p.earnMinAmt, 10) || 0;
-    if (mx > 0) maxIncome = mx;
-    incomeNote = mx > 0 ? `연소득 ${mn ? mn.toLocaleString() + "~" : ""}${mx.toLocaleString()}만 원${mn ? "" : " 이하"}` : "";
+    if (mx > 0) { maxIncome = mx; incomeNote = `연소득 ${mn ? mn.toLocaleString() + "~" : ""}${mx.toLocaleString()}만 원${mn ? "" : " 이하"}`; }
   } else if (p.earnCndSeCd === "0043003" && !isEmpty(clean(p.earnEtcCn))) {
-    incomeNote = cut(clean(p.earnEtcCn), 120);
+    incomeNote = cut(tidy(p.earnEtcCn), 120);
+    const m = incomeNote.match(/중위\s*소득\s*(?:의\s*)?(\d{2,3})\s*%/);
+    if (m) medianPct = Number(m[1]);
   }
 
-  // 5) 취업 상태
-  const jobs = clean(p.jobCd).split(",").filter(Boolean);
-  const employment = !jobs.length || jobs.some((j) => !JOB[j]) ? ALL_EMP : [...new Set(jobs.flatMap((j) => JOB[j]))];
-
-  // 6) 주거 형태: 월세·전세 정책만 좁혀요
+  // 5) 본문에서 읽는 조건 (온통청년 코드에 없는 자주 쓰이는 조건)
+  const support = tidy(p.plcySprtCn), expl = tidy(p.plcyExplnCn);
+  const extra = tidy(p.addAplyQlfcCndCn), no = tidy(p.ptcpPrpTrgtCn);
+  const text = `${name} ${support} ${extra}`;
   const lclsf = clean(p.lclsfNm), mclsf = clean(p.mclsfNm);
-  const text = `${name} ${clean(p.plcySprtCn)}`;
-  let housing = ALL_HOUSE;
+  const needsNoHouse = /무주택/.test(text);
+  const needsLiveApart = /부모(님)?\s*(와|과|로부터)?\s*(따로|별도|떨어져)|세대\s*분리|독립\s*(거주|가구|세대)/.test(text);
+  let rent = null; // 월세·전세 정책만 좁혀요
   if (/주거/.test(lclsf) || /전월세/.test(mclsf)) {
     const m = /월세/.test(text), j = /전세/.test(text);
-    if (m && !j) housing = ["월세"];
-    else if (j && !m) housing = ["전세"];
-    else if (m && j) housing = ["월세", "전세"];
+    if (m !== j) rent = m ? ["월세"] : ["전세"];
   }
+
+  // 6) 온통청년 자격 코드
+  let jobs = restricted(codes(p.jobCd), ANY.job, OTHER.job);
+  let schools = restricted(codes(p.schoolCd), ANY.school, OTHER.school);
+  let sbiz = restricted(codes(p.sbizCd), ANY.sbiz, OTHER.sbiz);
+  let marriage = p.mrgSttsCd === "0055001" ? "기혼" : p.mrgSttsCd === "0055002" ? "미혼" : null;
+  // 코드가 '제한 없음'이어도 정책 이름이 대상을 분명히 말하면 그걸 따라요
+  if (!marriage && /신혼부부|예비부부|결혼/.test(name) && !/청년/.test(name.replace(/청년·?신혼|신혼·?청년/g, ""))) marriage = "기혼";
+  if (!schools && /대학생/.test(name) && !/고등학생|고교/.test(name)) schools = ["0049005", "0049006"];
+  if (!sbiz && /군\s*장병|군복무|병사|국군/.test(name)) sbiz = ["0014007"];
+  // 이름으로 드러나는 대상 집단 (온통청년 코드에는 없지만 자주 쓰이는 조건)
+  const targets = [];
+  if (/신생아|출산|임신|임산부|자녀|육아|다자녀|아이\s*돌봄/.test(name)) targets.push("자녀");
+  if (/예술인|예술가|문화예술인/.test(name)) targets.push("예술인");
+  if (/가족돌봄|영\s*케어러/.test(name)) targets.push("가족돌봄");
+  if (/자립준비|보호종료|보호대상/.test(name)) targets.push("자립준비");
+  if (/농업인|영농|귀농|어업인|귀어|농촌\s*정착|임업인|농어업/.test(name)) targets.push("농어업");
+  if (/사업주|고용\s*장려금|채용\s*기업|대체인력|기업\s*육성|기업\s*지원사업|소상공인/.test(name)) targets.push("사업자");
 
   // 7) 신청 기간
   const startD = ymd(start || ""), endD = ymd(end || "");
   const deadline = endD || (p.aplyPrdSeCd === "0057002" ? "상시" : "공고 확인");
 
   const category = (CATEGORY.find(([re]) => re.test(lclsf)) || [null, "기타"])[1];
-  const support = tidy(p.plcySprtCn), expl = tidy(p.plcyExplnCn);
   const detailUrl = `https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/${p.plcyNo}`;
   const url = [clean(p.aplyUrlAddr), clean(p.refUrlAddr1)].find((u) => /^https?:\/\//.test(u)) || detailUrl;
-  const docs = tidy(p.sbmsnDcmntCn), how = tidy(p.plcyAplyMthdCn), extra = tidy(p.addAplyQlfcCndCn), no = tidy(p.ptcpPrpTrgtCn);
+  const docs = tidy(p.sbmsnDcmntCn), how = tidy(p.plcyAplyMthdCn);
 
   out.push({
     id: p.plcyNo,
     name,
-    minAge, maxAge, regions, maxIncome, employment, housing,
+    minAge, maxAge,
+    nationwide,
+    ...(nationwide ? {} : { zips }),
+    regions: nationwide ? ["전국"] : sidos,
+    wholeSido,
+    maxIncome, medianPct, incomeNote,
+    jobs, schools, sbiz, marriage,
+    rent, needsNoHouse, needsLiveApart,
+    targets: targets.length ? targets : null,
+    personal: !NOT_PERSONAL.has(p.plcyPvsnMthdCd) && category !== "참여",
     benefit: cut(support || expl, 140),
     deadline,
     applyStart: startD,
-    url,
-    detailUrl,
+    url, detailUrl,
     category,
-    sub: mclsf.split(",")[0],
+    sub: mclsf.split(",")[0].trim(),
+    interest: interestOf(category, mclsf),
     org: clean(p.sprvsnInstCdNm),
-    partial,
-    incomeNote,
     docs: isEmpty(docs) ? "" : cut(docs, 300),
     detail: cut([
       expl && `${expl}.`,
@@ -129,7 +184,20 @@ for (const p of raw.policies) {
   });
 }
 
+// 같은 정책이 여러 번 등록된 경우(이름·지역이 같음) 하나만 남겨요
+const seen = new Map();
+for (const q of out) {
+  const key = q.name.replace(/\s|\(.*?\)|20\d\d년?/g, "") + "|" + q.regions.join(",");
+  const prev = seen.get(key);
+  if (!prev) { seen.set(key, q); continue; }
+  dropped.duplicate++;
+  if ((q.deadline > prev.deadline && /^\d/.test(q.deadline)) || (!prev.docs && q.docs)) seen.set(key, q);
+}
+out.splice(0, out.length, ...seen.values());
 writeFileSync(OUT, JSON.stringify({ fetchedAt: raw.fetchedAt, builtAt: new Date().toISOString(), count: out.length, policies: out }));
+writeFileSync(OUT_REGIONS, JSON.stringify({ sigungu: SIGUNGU, oldCodes: OLD_CODES, wholeSido: WHOLE_SIDO }));
 const size = (JSON.stringify(out).length / 1024 / 1024).toFixed(2);
-console.log(`✅ ${out.length}건 → public/data/policies-live.json (${size}MB)`);
-console.log(`   빠진 정책: 마감 ${dropped.closed}건, 기간 지남 ${dropped.expired}건, 지역 없음 ${dropped.noRegion}건`);
+console.log(`✅ ${out.length}건 → public/data/policies-live.json (${size}MB), 지역표 → public/data/regions.json`);
+console.log(`   빠진 정책: 마감 ${dropped.closed}건, 기간 지남 ${dropped.expired}건, 중복 ${dropped.duplicate}건`);
+console.log(`   이름으로 지역을 바로잡은 정책: ${fixedByName}건`);
+if (unknownCodes.size) console.log(`   ⚠ 지역표에 없는 코드: ${[...unknownCodes].join(", ")} → scripts/regions.js 에 추가해 주세요`);
