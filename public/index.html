@@ -47,7 +47,7 @@
     </div>
     <ul class="hero-stats">
       <li><b id="stat-policies">15</b>개 청년 정책</li>
-      <li><b>4</b>개 분야</li>
+      <li><b id="stat-cats">4</b>개 분야</li>
       <li><b>5</b>가지 조건으로 매칭</li>
     </ul>
   </div>
@@ -118,10 +118,12 @@
   <div id="summary"></div>
   <div id="filters" class="filters" role="group" aria-label="분류로 걸러보기"></div>
   <div id="results"></div>
+  <button type="button" class="more-btn" id="more" hidden></button>
 </main>
 
 <footer class="site-footer wrap">
   <p>AI 상태: <span id="ai-status"></span></p>
+  <p class="data-source" id="data-source"></p>
   <p>정책 정보는 2026년 기준으로 정리한 15건이며, 자격 조건은 단순화했어요. 신청 전에 꼭 공식 신청 페이지에서 확인해 주세요.</p>
   <p>2026 유한대학교 AWS KIROTHON · 팀 줍줍</p>
 </footer>

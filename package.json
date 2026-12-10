@@ -6,7 +6,9 @@
   "type": "module",
   "scripts": {
     "start": "node server.js",
-    "test": "node --test"
+    "test": "node --test",
+    "sync": "node scripts/fetch-policies.js && node scripts/build-policies.js",
+    "build:data": "node scripts/build-policies.js"
   },
   "engines": {
     "node": ">=18"

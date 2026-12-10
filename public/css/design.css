@@ -99,3 +99,14 @@ main.wrap { max-width: 1180px; }
 .modal-kicker { color: var(--violet); }
 .q { background: var(--violet); color: #FFFFFE; }
 .a { background: #FFFFFE; color: var(--ink); border: 1px solid var(--line); }
+
+/* ---------- 온통청년 실제 데이터용 카드 요소 ---------- */
+.card-meta { margin: -4px 0 8px; font-size: 13px; color: var(--muted); }
+.card-note { margin: -8px 0 14px; font-size: 13px; color: #8B5E00; background: #FFF6E0; border-radius: 10px; padding: 8px 10px; }
+.detail-link { display: inline-block; margin: 2px 0 10px; font-size: 13px; font-weight: 700; color: var(--violet); text-decoration: none; }
+.detail-link:hover { text-decoration: underline; }
+.more-btn { display: block; margin: 24px auto 0; border: 1px solid var(--line); background: #FFFFFE; color: var(--ink); border-radius: 999px; padding: 12px 28px; font-family: inherit; font-size: 15px; font-weight: 700; cursor: pointer; }
+.more-btn:hover { border-color: var(--violet); color: var(--violet); }
+.data-source { font-size: 13px; color: var(--muted); }
+.card-meta { margin-top: 6px; }
+#results .benefit { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }

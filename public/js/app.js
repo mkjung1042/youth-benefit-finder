@@ -52,7 +52,10 @@
     { name: "취업·교육", cls: "cat-job", re: /취업|배움|사관학교|도전|훈련|일자리/ },
     { name: "주택", cls: "cat-house", re: /월세|전세|주택|임대|청약|보증금|주거/ }
   ];
+  // 온통청년 데이터는 정책 분류(category)가 들어 있어요
+  const LIVE_CATS = { "일자리": "cat-job", "주거": "cat-house", "교육": "cat-asset", "복지·문화": "cat-money", "참여": "cat-etc", "기타": "cat-etc" };
   function categoryOf(p) {
+    if (p.category) return { name: p.category, cls: LIVE_CATS[p.category] || "cat-etc" };
     const text = (p.name || "") + " " + (p.benefit || "");
     return CATEGORIES.find((c) => c.re.test(p.name || "")) || CATEGORIES.find((c) => c.re.test(text)) || { name: "기타", cls: "cat-etc" };
   }
@@ -116,36 +119,77 @@
     });
   }
 
-  function renderResults() {
-    const list = currentMatches;
-    currentFilter = "전체";
-    $("summary").innerHTML = list.length
-      ? `<div class="summary-row"><div><span class="count">${list.length}</span>개의 혜택을 받을 수 있어요<span class="swipe-hint">옆으로 넘겨보세요 →</span></div>
-         <button type="button" class="share-btn" id="share-btn">🔗 결과 공유</button></div>`
-      : `조건에 맞는 혜택을 찾지 못했어요<br><span class="empty">나이나 소득 조건을 다시 확인해 주세요.</span>`;
-    renderFilters();
+  const PAGE_SIZE = 24;
+  let shownCount = PAGE_SIZE;
+  const reasonCache = new Map();
 
-    $("results").innerHTML = list.map((p) => `
+  function regionLabel(p) {
+    if ((p.regions || []).includes("전국")) return "전국";
+    return (p.regions || []).join("·") + (p.partial ? " 일부 지역" : "");
+  }
+  function cardHtml(p) {
+    const meta = [p.org, regionLabel(p)].filter(Boolean).join(" · ");
+    const reason = reasonCache.get(p.id);
+    return `
       <article class="card" data-id="${esc(p.id)}">
         <div class="card-top">
           <h3>${esc(p.name)}</h3>
           <div class="badges"><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span>${deadlineBadge(p.deadline)}</div>
         </div>
+        ${meta ? `<p class="card-meta">${esc(meta)}</p>` : ""}
         <p class="benefit">${esc(p.benefit)}</p>
+        ${p.incomeNote ? `<p class="card-note">소득 조건: ${esc(p.incomeNote)}</p>` : ""}
         <div class="why">
           <div class="why-title">왜 나에게 해당될까요?</div>
-          <div class="why-text loading">${aiEnabled() ? "AI가 분석 중..." : "조건 확인 중..."}</div>
+          <div class="why-text${reason ? "" : " loading"}">${reason ? esc(reason) : aiEnabled() ? "AI가 분석 중..." : "조건 확인 중..."}</div>
         </div>
         <div class="actions">
           <a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
           ${saveButton(p.id)}
         </div>
+        ${p.detailUrl && p.detailUrl !== p.url ? `<a class="detail-link" href="${esc(p.detailUrl)}" target="_blank" rel="noopener">온통청년에서 자세히 보기 →</a>` : ""}
         <button type="button" class="ask-open">💬 이 정책, ${aiEnabled() ? "AI에게 " : ""}더 물어보기 <span>→</span></button>
-      </article>
-    `).join("");
+      </article>`;
+  }
+  function filteredMatches() {
+    return currentFilter === "전체" ? currentMatches : currentMatches.filter((p) => categoryOf(p).name === currentFilter);
+  }
+  function renderResults() {
+    const list = currentMatches;
+    currentFilter = "전체";
+    shownCount = PAGE_SIZE;
+    $("summary").innerHTML = list.length
+      ? `<div class="summary-row"><div><span class="count">${list.length.toLocaleString()}</span>개의 혜택을 받을 수 있어요<span class="swipe-hint">옆으로 넘겨보세요 →</span></div>
+         <button type="button" class="share-btn" id="share-btn">🔗 결과 공유</button></div>`
+      : `조건에 맞는 혜택을 찾지 못했어요<br><span class="empty">나이나 소득 조건을 다시 확인해 주세요.</span>`;
+    renderFilters();
+    renderCards();
+  }
+  function renderCards() {
+    const all = filteredMatches();
+    const list = all.slice(0, shownCount);
+    $("results").innerHTML = list.map(cardHtml).join("");
+    const rest = all.length - list.length;
+    $("more").hidden = rest <= 0;
+    $("more").textContent = `더 보기 (${rest.toLocaleString()}개 남음)`;
+    loadReasons(list);
+  }
+  $("more").addEventListener("click", () => { shownCount += PAGE_SIZE; renderCards(); });
+
+  // 내 지역만 대상인 정책 → 전국 정책 → 일부 시·군·구 정책 순서, 같은 묶음 안에서는 마감이 가까운 순서
+  function rank(p) {
+    const local = !(p.regions || []).includes("전국");
+    const group = local && !p.partial ? 0 : !local ? 1 : 2;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(p.deadline || "") ? p.deadline : "9999";
+    return [group, date];
+  }
+  function byRank(a, b) {
+    const x = rank(a), y = rank(b);
+    return x[0] - y[0] || x[1].localeCompare(y[1]);
   }
 
   function setReason(id, text) {
+    reasonCache.set(id, text);
     const card = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
     if (!card) return;
     const el = card.querySelector(".why-text");
@@ -157,21 +201,27 @@
   function fallbackReason(p) {
     const u = currentUser;
     if (!u) return DEFAULT_REASON;
-    const parts = [`만 ${p.minAge}~${p.maxAge}세 기준에 ${u.age}세가 해당`];
-    if (!(p.regions || []).includes("전국")) parts.push(`${u.region} 거주 조건 충족`);
+    const parts = [];
+    if (p.maxAge >= 99) parts.push(p.minAge ? `만 ${p.minAge}세 이상 조건 충족` : "나이 제한 없음");
+    else parts.push(`만 ${p.minAge}~${p.maxAge}세 기준에 ${u.age}세가 해당`);
+    if (!(p.regions || []).includes("전국")) parts.push(p.partial ? `${u.region} 일부 시·군·구만 대상이라 거주지 확인 필요` : `${u.region} 거주 조건 충족`);
     if (p.maxIncome !== null && p.maxIncome !== undefined) parts.push(`연소득 ${p.maxIncome.toLocaleString()}만 원 이하 조건 충족`);
+    else if (p.incomeNote) parts.push("소득 기준은 공고에서 확인 필요");
+    if ((p.employment || []).length < 3) parts.push(`${u.employment} 조건 충족`);
     if ((p.housing || []).length < 4) parts.push(`${u.housing} 거주 조건 충족`);
-    return parts.join(", ") + "해요. 세부 요건은 신청 페이지에서 확인해 주세요.";
+    return parts.join(" · ") + ". 세부 요건은 신청 페이지에서 확인해 주세요.";
   }
 
-  async function loadReasons() {
-    const fallback = () => currentMatches.forEach((p) => setReason(p.id, fallbackReason(p)));
-    if (!aiEnabled() || !currentMatches.length) return fallback();
+  async function loadReasons(list) {
+    const todo = list.filter((p) => !reasonCache.has(p.id)).slice(0, 20);
+    const fallback = () => todo.forEach((p) => setReason(p.id, fallbackReason(p)));
+    if (!todo.length) return;
+    if (!aiEnabled()) return fallback();
     try {
-      const data = await postApi({ mode: "explain", user: currentUser, policyIds: currentMatches.map((p) => p.id) });
+      const data = await postApi({ mode: "explain", user: currentUser, policyIds: todo.map((p) => p.id) });
       const byId = {};
       (data.results || []).forEach((r) => { byId[r.id] = r.reason; });
-      currentMatches.forEach((p) => setReason(p.id, byId[p.id] || fallbackReason(p)));
+      todo.forEach((p) => setReason(p.id, byId[p.id] || fallbackReason(p)));
     } catch (err) {
       console.error(err);
       fallback();
@@ -183,6 +233,16 @@
     const sentences = String(policy.detail || "").split(/(?<=[.!?다요])\s+/).map((x) => x.trim()).filter(Boolean);
     const pick = (re) => sentences.filter((x) => re.test(x));
     const tail = " 정확한 내용은 신청 페이지에서 확인해 주세요.";
+    // 온통청년 데이터는 서류·기간이 항목으로 따로 있어요
+    if (policy.source && /언제|마감|기간|기한|시기|까지/.test(question)) {
+      if (/^\d{4}-\d{2}-\d{2}$/.test(policy.deadline || "")) return `신청 기간은 ${policy.applyStart ? policy.applyStart + " ~ " : ""}${policy.deadline}이에요.` + tail;
+      if (policy.deadline === "상시") return "상시로 신청할 수 있는 정책이에요. 다만 예산이 소진되면 일찍 끝날 수 있어요." + tail;
+    }
+    if (policy.source && /필요|서류|준비|제출|증빙|뭐가/.test(question)) {
+      return policy.docs
+        ? `준비할 서류는 ${policy.docs}예요.` + tail
+        : "온통청년에 등록된 제출 서류 정보가 없어요. 신청 페이지나 '온통청년에서 자세히 보기'에서 확인해 주세요.";
+    }
     if (/언제|마감|기간|기한|시기|까지/.test(question)) {
       const when = /^\d{4}-\d{2}-\d{2}$/.test(policy.deadline || "") ? `신청 마감일은 ${policy.deadline}이에요.` : `신청 시기는 '${policy.deadline || "공고 확인"}'이에요.`;
       const extra = (pick(/시기|기간|매년|분기|상시|마감/)[0] || pick(/모집|공고/)[0] || "");
@@ -265,18 +325,17 @@
   function renderFilters() {
     const counts = {};
     currentMatches.forEach((p) => { const c = categoryOf(p).name; counts[c] = (counts[c] || 0) + 1; });
-    const names = ["전체", ...CATEGORIES.map((c) => c.name), "기타"].filter((n) => n === "전체" || counts[n]);
+    const order = currentMatches.some((p) => p.category) ? Object.keys(LIVE_CATS) : [...CATEGORIES.map((c) => c.name), "기타"];
+    const names = ["전체", ...order].filter((n) => n === "전체" || counts[n]);
     $("filters").innerHTML = currentMatches.length > 1
       ? names.map((n) => `<button type="button" class="filter-chip${n === currentFilter ? " on" : ""}" data-cat="${esc(n)}" aria-pressed="${n === currentFilter}">${esc(n)} <b>${n === "전체" ? currentMatches.length : counts[n]}</b></button>`).join("")
       : "";
   }
   function applyFilter(name) {
     currentFilter = name;
-    document.querySelectorAll("#results .card").forEach((card) => {
-      const p = currentMatches.find((x) => x.id === card.dataset.id);
-      card.hidden = name !== "전체" && categoryOf(p).name !== name;
-    });
+    shownCount = PAGE_SIZE;
     renderFilters();
+    renderCards();
   }
   $("filters").addEventListener("click", (e) => {
     const chip = e.target.closest(".filter-chip");
@@ -379,10 +438,10 @@
       employment: $("employment").value,
       housing: $("housing").value
     };
-    currentMatches = policies.filter((p) => matches(currentUser, p));
+    currentMatches = policies.filter((p) => matches(currentUser, p)).sort(byRank);
+    reasonCache.clear();
     try { history.replaceState(null, "", shareUrl()); } catch (e) { /* file:// 등에서는 무시 */ }
     renderResults();
-    loadReasons();
     $("summary").scrollIntoView({ behavior: "smooth", block: "start" });
   }
 
@@ -404,7 +463,11 @@
     else if (/경기|수원|성남|용인|고양|부천|안양|화성|분당|일산/.test(t)) user.region = "경기";
     else if (/인천/.test(t)) user.region = "인천";
     else if (/부산/.test(t)) user.region = "부산";
-    else if (/대구|광주|대전|울산|세종|강원|충북|충남|전북|전남|경북|경남|제주|지방/.test(t)) user.region = "기타";
+    else {
+      const r = ["대구", "광주", "대전", "울산", "세종", "강원", "충북", "충남", "전북", "전남", "경북", "경남", "제주"].find((n) => t.includes(n));
+      if (r) user.region = r;
+      else if (/지방/.test(t)) user.region = "기타";
+    }
 
     const monthly = t.match(/월\s*(?:급|소득|수입)?\s*(?:은|이|는)?\s*(\d+)\s*만/);
     const thousand = t.match(/(\d+(?:\.\d+)?)\s*천/);
@@ -564,8 +627,23 @@
     }
     renderPersonas();
     try {
-      const res = await fetch("data/policies.json");
-      policies = await res.json();
+      // 온통청년 실제 데이터가 있으면 그걸 쓰고, 없으면 예시 데이터(15건)를 써요
+      let live = null;
+      try {
+        const r = await fetch("data/policies-live.json");
+        if (r.ok) live = await r.json();
+      } catch (e) { /* 예시 데이터로 */ }
+      if (live && Array.isArray(live.policies) && live.policies.length) {
+        policies = live.policies;
+        const date = String(live.fetchedAt || "").slice(0, 10);
+        $("data-source").textContent = `정책 데이터: 온통청년 청년정책 Open API · ${date} 기준 · 신청이 끝난 정책은 빼고 보여줘요`;
+      } else {
+        const res = await fetch("data/policies.json");
+        policies = await res.json();
+        $("data-source").textContent = "정책 데이터: 팀이 직접 정리한 예시 정책 15건";
+      }
+      $("stat-policies").textContent = policies.length.toLocaleString();
+      $("stat-cats").textContent = new Set(policies.map((p) => categoryOf(p).name)).size;
       renderSavedCount();
       if (applyUrlConditions()) toast("공유받은 조건으로 찾았어요");
     } catch (err) {
