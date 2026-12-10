@@ -3,6 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="theme-color" content="#3182F6">
 <title>청년혜택 찾기 — 한 문장으로 찾는 청년 정책</title>
 <meta name="description" content="나이·지역·소득·일·사는 곳을 한 문장으로 말하면 받을 수 있는 청년 정책과 그 이유를 알려주는 서비스">
 <meta property="og:title" content="청년혜택 찾기">
@@ -12,85 +13,107 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/style.css">
+<link rel="stylesheet" href="css/design.css">
 </head>
 <body>
 
-<header>
-  <div class="wrap">
-    <div class="header-top">
-      <span class="pill">Built with Kiro · AI 정책 추천</span>
-      <button type="button" class="saved-open" id="saved-open">★ 관심 정책 <span id="saved-count">0</span></button>
+<nav class="topbar">
+  <div class="topbar-in">
+    <a class="brand" href="./"><span class="brand-mark" aria-hidden="true">청</span>청년혜택 찾기</a>
+    <div class="topbar-actions">
+      <button type="button" class="saved-open" id="saved-open">★ <span class="saved-label">관심 정책</span> <span id="saved-count">0</span></button>
+      <button type="button" class="login-btn" id="login-btn">로그인</button>
     </div>
-    <h1>청년혜택 찾기</h1>
-    <p>한 문장이면, 내가 받을 수 있는 <span class="hl">청년 혜택</span>을 찾아드려요</p>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap hero-in">
+    <span class="pill">Built with Kiro · AI 정책 추천</span>
+    <h1>받을 수 있었는데,<br>몰라서 못 받은 혜택</h1>
+    <p class="hero-sub">한 문장이면, 내가 받을 수 있는 <span class="hl">청년 혜택</span>을 찾아드려요</p>
+    <section class="smart">
+      <p class="smart-title" id="smart-title">한 문장으로 말해보세요</p>
+      <p class="smart-desc">나이, 지역, 소득, 일, 사는 곳을 편하게 써 주시면 조건을 알아서 채워드려요</p>
+      <div class="smart-row">
+        <input type="text" id="smart-input" maxlength="300" placeholder="예: 27살이고 서울에서 월세 사는 직장인이야. 연봉은 3천">
+        <button type="button" id="smart-btn">찾기</button>
+      </div>
+      <p class="smart-result" id="smart-result"></p>
+    </section>
+    <div class="persona-line">
+      <p class="section-title">예시로 체험해보기</p>
+      <div class="personas" id="personas"></div>
+    </div>
+    <ul class="hero-stats">
+      <li><b id="stat-policies">15</b>개 청년 정책</li>
+      <li><b>4</b>개 분야</li>
+      <li><b>5</b>가지 조건으로 매칭</li>
+    </ul>
   </div>
 </header>
 
+<section class="steps wrap" aria-label="이용 방법">
+  <div class="step"><span class="step-num">1</span><div><b>상황을 한 문장으로</b><p>나이·지역·소득·일·사는 곳을 편하게 써요</p></div></div>
+  <div class="step"><span class="step-num">2</span><div><b>맞는 정책만 골라요</b><p>조건을 규칙으로 정확하게 비교해요</p></div></div>
+  <div class="step"><span class="step-num">3</span><div><b>이유와 신청까지</b><p>왜 해당되는지 설명하고 신청 페이지로 연결해요</p></div></div>
+</section>
+
 <main class="wrap">
-  <section class="smart">
-    <p class="smart-title" id="smart-title">한 문장으로 말해보세요</p>
-    <p class="smart-desc">나이, 지역, 소득, 일, 사는 곳을 편하게 써 주시면 조건을 알아서 채워드려요</p>
-    <div class="smart-row">
-      <input type="text" id="smart-input" maxlength="300" placeholder="예: 27살이고 서울에서 월세 사는 직장인이야. 연봉은 3천">
-      <button type="button" id="smart-btn">찾기</button>
-    </div>
-    <p class="smart-result" id="smart-result"></p>
-  </section>
-
-  <section class="calc">
-    <p class="calc-title">💰 연봉 계산기</p>
-    <p class="calc-desc">시급이나 월급만 알아도 괜찮아요. 연봉으로 바꿔서 아래 연소득 칸에 넣어드려요</p>
-    <div class="calc-row">
-      <select id="calc-type">
-        <option value="hour">시급</option>
-        <option value="month">월급</option>
-        <option value="year">연봉</option>
-      </select>
-      <input type="number" id="calc-amount" min="0" placeholder="금액 (원)">
-      <button type="button" id="calc-btn">계산해서 넣기</button>
-    </div>
-    <div class="calc-row calc-work" id="calc-work">
-      <label class="calc-field">주 <input type="number" id="calc-days" min="1" max="7" placeholder="5"> 일</label>
-      <label class="calc-field">하루 <input type="number" id="calc-hours" min="1" max="24" step="0.5" placeholder="8"> 시간</label>
-      <span class="calc-hint">시급은 근무 일수와 시간을 꼭 입력해 주세요</span>
-    </div>
-    <p class="calc-result" id="calc-result"></p>
-  </section>
-
-  <p class="section-title">예시로 체험해보기</p>
-  <div class="personas" id="personas"></div>
-
-  <form class="form-card" id="form">
-    <div class="grid">
-      <div>
-        <label for="age">나이</label>
-        <input type="number" id="age" min="15" max="80" placeholder="예: 27" required>
+  <h2 class="block-title">조건 직접 입력하기</h2>
+  <div class="input-grid">
+    <form class="form-card" id="form">
+      <div class="grid">
+        <div>
+          <label for="age">나이</label>
+          <input type="number" id="age" min="15" max="80" placeholder="예: 27" required>
+        </div>
+        <div>
+          <label for="region">지역</label>
+          <select id="region">
+            <option>서울</option><option>경기</option><option>인천</option><option>부산</option><option>대구</option><option>광주</option><option>대전</option><option>울산</option><option>세종</option><option>강원</option><option>충북</option><option>충남</option><option>전북</option><option>전남</option><option>경북</option><option>경남</option><option>제주</option><option>기타</option>
+          </select>
+        </div>
+        <div>
+          <label for="income">연소득 (만원)</label>
+          <input type="number" id="income" min="0" placeholder="예: 3000" required>
+        </div>
+        <div>
+          <label for="employment">취업 상태</label>
+          <select id="employment">
+            <option>재직</option><option>구직</option><option>학생</option>
+          </select>
+        </div>
+        <div class="full">
+          <label for="housing">주거 형태</label>
+          <select id="housing">
+            <option>월세</option><option>전세</option><option>자가</option><option>부모님집</option>
+          </select>
+        </div>
       </div>
-      <div>
-        <label for="region">지역</label>
-        <select id="region">
-          <option>서울</option><option>경기</option><option>인천</option><option>부산</option><option>대구</option><option>광주</option><option>대전</option><option>울산</option><option>세종</option><option>강원</option><option>충북</option><option>충남</option><option>전북</option><option>전남</option><option>경북</option><option>경남</option><option>제주</option><option>기타</option>
+      <button type="submit" class="primary-btn">내 혜택 찾기</button>
+    </form>
+    <section class="calc">
+      <p class="calc-title">💰 연봉 계산기</p>
+      <p class="calc-desc">시급이나 월급만 알아도 괜찮아요. 연봉으로 바꿔서 연소득 칸에 넣어드려요</p>
+      <div class="calc-row">
+        <select id="calc-type">
+          <option value="hour">시급</option>
+          <option value="month">월급</option>
+          <option value="year">연봉</option>
         </select>
+        <input type="number" id="calc-amount" min="0" placeholder="금액 (원)">
+        <button type="button" id="calc-btn">계산해서 넣기</button>
       </div>
-      <div>
-        <label for="income">연소득 (만원)</label>
-        <input type="number" id="income" min="0" placeholder="예: 3000" required>
+      <div class="calc-row calc-work" id="calc-work">
+        <label class="calc-field">주 <input type="number" id="calc-days" min="1" max="7" placeholder="5"> 일</label>
+        <label class="calc-field">하루 <input type="number" id="calc-hours" min="1" max="24" step="0.5" placeholder="8"> 시간</label>
+        <span class="calc-hint">시급은 근무 일수와 시간을 꼭 입력해 주세요</span>
       </div>
-      <div>
-        <label for="employment">취업 상태</label>
-        <select id="employment">
-          <option>재직</option><option>구직</option><option>학생</option>
-        </select>
-      </div>
-      <div class="full">
-        <label for="housing">주거 형태</label>
-        <select id="housing">
-          <option>월세</option><option>전세</option><option>자가</option><option>부모님집</option>
-        </select>
-      </div>
-    </div>
-    <button type="submit" class="primary-btn">내 혜택 찾기</button>
-  </form>
+      <p class="calc-result" id="calc-result"></p>
+    </section>
+  </div>
+
 
   <div id="summary"></div>
   <div id="filters" class="filters" role="group" aria-label="분류로 걸러보기"></div>
