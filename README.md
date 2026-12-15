@@ -5,7 +5,7 @@
 "27살이고 서울에서 월세 사는 직장인이야. 연봉은 3천"처럼 상황을 말하면, 조건에 맞는 청년 정책을 찾아 **왜 해당되는지**까지 설명해 주는 웹 서비스입니다.
 2026 유한대학교 AWS KIROTHON에서 5인 팀으로 만든 프로토타입을 개인 포트폴리오용으로 다시 다듬었습니다.
 
-- **데모:** `배포 후 링크를 여기에 넣으세요`
+- **데모:** https://youth-benefit-finder.vercel.app (AI 키 없이 규칙 기반 모드로 운영 중)
 - **원본 해커톤 저장소:** [mkjung1042/KiroDemo](https://github.com/mkjung1042/KiroDemo)
 
 ![메인 화면](docs/screenshots/01-home.png)
@@ -130,7 +130,8 @@ GEMINI_API_KEY=여기에_키
 
 1. 이 저장소를 GitHub에 올립니다.
 2. [vercel.com](https://vercel.com)에서 **Add New → Project**로 저장소를 가져옵니다. Framework는 **Other**로 둡니다.
-3. **Settings → Environment Variables**에 `GEMINI_API_KEY`를 추가하고 다시 배포합니다.
+3. (선택) AI를 켜려면 **Settings → Environment Variables**에 `GEMINI_API_KEY`를 추가하고 다시 배포합니다. 키가 없으면 규칙 기반으로 동작합니다.
+4. 이후에는 `main`에 push할 때마다 Vercel이 자동으로 다시 배포합니다.
 
 `vercel.json`이 `public/`을 화면으로, `api/ai.js`를 서버 함수로 배포합니다. GitHub Pages처럼 서버 함수가 없는 곳에 `public/`만 올려도 규칙 기반으로 동작합니다.
 
