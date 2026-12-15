@@ -1,14 +1,17 @@
 // 온통청년 청년정책 전체를 받아 tmp/youth-all.json 에 저장 (키는 .env에서 읽고, 출력·저장하지 않음)
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 
-const envFile = new URL("../.env", import.meta.url);
-const env = Object.fromEntries(
-  readFileSync(envFile, "utf8").split(/\r?\n/)
-    .filter((l) => l.includes("=") && !l.startsWith("#"))
-    .map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim()])
-);
+// 키: GitHub Actions에서는 환경변수(Secrets), PC에서는 .env 파일
+let env = {};
+try {
+  env = Object.fromEntries(
+    readFileSync(new URL("../.env", import.meta.url), "utf8").split(/\r?\n/)
+      .filter((l) => l.includes("=") && !l.startsWith("#"))
+      .map((l) => [l.slice(0, l.indexOf("=")).trim(), l.slice(l.indexOf("=") + 1).trim()])
+  );
+} catch { /* .env 없음 */ }
 const key = process.env.YOUTH_API_KEY || env.YOUTH_API_KEY;
-if (!key) { console.log("❌ YOUTH_API_KEY가 없어요 (.env 확인)"); process.exit(1); }
+if (!key) { console.log("❌ YOUTH_API_KEY가 없어요 (.env 또는 환경변수 확인)"); process.exit(1); }
 
 const PAGE_SIZE = 100;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

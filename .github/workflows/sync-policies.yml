@@ -1,0 +1,46 @@
+# 매일 온통청년 청년정책 데이터를 받아 정리하고, 바뀐 게 있으면 커밋합니다.
+# main에 커밋되면 Vercel이 자동으로 다시 배포합니다.
+name: 정책 데이터 동기화
+
+on:
+  schedule:
+    - cron: "17 19 * * *"   # 매일 한국 시간 새벽 4시 17분 (UTC 19:17)
+  workflow_dispatch:         # Actions 탭에서 직접 실행
+
+permissions:
+  contents: write
+
+concurrency:
+  group: sync-policies
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: 온통청년 API에서 받아 정리
+        env:
+          YOUTH_API_KEY: ${{ secrets.YOUTH_API_KEY }}
+        run: npm run sync
+
+      - name: 테스트
+        run: npm test
+
+      - name: 바뀐 데이터 커밋
+        run: |
+          if git diff --quiet -- public/data; then
+            echo "바뀐 데이터가 없어 커밋하지 않아요."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add public/data
+          git commit -m "정책 데이터 자동 갱신 ($(TZ=Asia/Seoul date +%F))"
+          git push

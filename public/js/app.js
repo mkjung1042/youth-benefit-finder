@@ -470,7 +470,10 @@
       return;
     }
     currentUser = u;
-    const { list, hidden } = window.YbfMatch.findMatches(u, policies);
+    // 데이터 갱신이 하루 이틀 늦어져도, 오늘 기준으로 마감이 지난 정책은 빼요
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    const open = policies.filter((p) => !/^\d{4}-\d{2}-\d{2}$/.test(p.deadline || "") || p.deadline >= today);
+    const { list, hidden } = window.YbfMatch.findMatches(u, open);
     currentMatches = list.map((x) => x.p);
     matchInfo = new Map(list.map((x) => [x.p.id, x.r]));
     hiddenCount = hidden;
