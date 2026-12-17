@@ -1,0 +1,125 @@
+// 카드에 보여줄 '받는 금액' 구절을 정책 원문에서 그대로 잘라 와요 (브라우저와 테스트가 함께 씁니다)
+// 원칙: 숫자를 계산하거나 바꿔 쓰지 않아요. 원문에 있는 구절만 쓰고, 못 찾으면 null을 돌려줘요.
+(function () {
+  const MONEY = /\d[\d,.]*\s*(?:억|천만|백만|만|천)?\s*원|\d[\d,.]*\s*%/g;
+  // 항목 기호·문장 끝에서 구절을 나눠요
+  const SPLIT = /(?:^|\s)[ㅇ○※▶■□•]\s*|\s\*\s|\s-\s?|\s\d{1,2}\.\s|[①②③④⑤⑥⑦⑧⑨⑩]|\.\s|\n|\s(?=(?:신청\s*방법|지원\s*대상|지급\s*방법|제출\s*서류|선정\s*방법|채용기관|지원방법)\s*[:：/]?)/;
+  const LABEL = /^\(?\s*(?:주요\s*내용|지원\s*내\s*용|지\s*원\s*금?\s*액|지원\s*규모)\s*\)?\s*[:：]?\s*/;
+  const BENEFIT_WORD = /지원|지급|환급|적립|장려금|수당|응원금|한도|감면|할인|무료|이자/;
+  // 이 말 바로 뒤에 붙은 금액은 자격 조건이에요 (예: 연소득 3천만원, 시급 12,110원, 보증금 3억원)
+  const CONDITION_BEFORE = /(?:소득|시급|연봉|보증금|매출|자산|임금|월급|급여)[^\d]{0,4}$/;
+  const THRESHOLD_AFTER = /^\s*(?:이하|미만|이상|초과)/;
+  const MAX_LEN = 60;
+
+  function cleanClause(s) {
+    let out = s;
+    // 앞 구절에서 이어진 닫는 괄호가 먼저 나오면 그 뒤부터 써요
+    const close = out.indexOf(")");
+    if (close !== -1 && (out.indexOf("(") === -1 || out.indexOf("(") > close)) out = out.slice(close + 1);
+    for (let i = 0; i < 3; i++) out = out.replace(/^[\s\-–·ㆍ*:：,]+/, "").replace(LABEL, "").replace(/^[을를이가은는의에와과]\s/, "");
+    // 짝이 안 맞는 여는 괄호에서 끊어요
+    const open = out.lastIndexOf("(");
+    if (open !== -1 && out.indexOf(")", open) === -1) out = out.slice(0, open);
+    return out.replace(/[\s,·(]+$/, "").trim();
+  }
+
+  function scoreClause(clause) {
+    let best = null;
+    for (const m of clause.matchAll(MONEY)) {
+      const before = clause.slice(0, m.index);
+      const after = clause.slice(m.index + m[0].length);
+      if (CONDITION_BEFORE.test(before)) continue;
+      if (THRESHOLD_AFTER.test(after) && !/한도|지원|지급/.test(clause)) continue;
+      if (m[0].includes("%") && (!/지원|환급|감면|할인|금리|이자/.test(clause) || /→/.test(clause))) continue;
+      let score = 0;
+      if (BENEFIT_WORD.test(clause)) score += 2;
+      if (/최대|월\s|연\s|연간|1인|1회/.test(clause)) score += 1;
+      if (!m[0].includes("%")) score += 1;
+      if (score >= 2 && (!best || score > best.score)) best = { score, index: m.index, end: m.index + m[0].length };
+    }
+    return best;
+  }
+
+  function trimAround(clause, hit) {
+    if (clause.length <= MAX_LEN) return clause;
+    let start = 0;
+    if (hit.index > 30) { const sp = clause.lastIndexOf(" ", hit.index - 16); start = sp > 0 ? sp + 1 : 0; }
+    let end = clause.length;
+    const sp = clause.indexOf(" ", Math.max(hit.end + 10, start + 30));
+    if (sp !== -1 && sp - start <= MAX_LEN + 10) end = sp;
+    return clause.slice(start, end);
+  }
+
+  function fromText(text) {
+    if (!text) return null;
+    let best = null;
+    for (const raw of String(text).split(SPLIT)) {
+      if (!raw) continue;
+      const clause = cleanClause(raw);
+      const hit = scoreClause(clause);
+      if (hit && (!best || hit.score > best.hit.score)) best = { clause, hit };
+    }
+    if (!best) return null;
+    const out = cleanClause(trimAround(best.clause, best.hit));
+    return out.length >= 4 ? out : null;
+  }
+
+  // 개인이 아니라 기업·기관이 받는 금액이에요. 이런 구절은 금액 줄로 쓰지 않아요.
+  const NOT_PERSONAL = /기업별|기관별|사업장|법인/;
+
+  function extractAmount(p) {
+    if (!p) return null;
+    const raw = fromText(p.benefit) || fromText(p.detail);
+    if (!raw) return null;
+    const out = cleanText(raw);
+    if (out.length < 4 || NOT_PERSONAL.test(out)) return null;
+    return out;
+  }
+
+  // ===== 원문 표시 정리 =====
+  // 지우는 것: 맨 앞의 ㅇ ○ * - 기호, (내용)·지원금액: 같은 머리말, 짝이 안 맞는 따옴표. 그 밖의 글자는 그대로 둬요.
+  const LEAD_MARK = /^[\sㅇ○*\-]+/;
+  const LEAD_HEAD_PAREN = /^\(\s*(?:(?:주요|지\s*원|사업)\s*)?(?:내\s*용|금\s*액|규\s*모|개\s*요)\s*\)\s*/;
+  const LEAD_HEAD_COLON = /^(?:(?:주요|지\s*원|사업)\s*)?(?:내\s*용|금\s*액|액|규\s*모|개\s*요)\s*[:：]\s*/;
+
+  // 곧은 따옴표: 개수가 홀수면 남는 하나를 지워요 (맨 앞에 있으면 그것, 아니면 마지막 것)
+  function fixStraight(s, q) {
+    const pos = [];
+    for (let i = 0; i < s.length; i++) if (s[i] === q && !(q === "'" && /^\d{2}(?!\d)/.test(s.slice(i + 1, i + 4)))) pos.push(i);
+    if (pos.length % 2 === 0) return s;
+    const drop = pos[0] === 0 ? 0 : pos[pos.length - 1];
+    return s.slice(0, drop) + s.slice(drop + 1);
+  }
+  // 둥근 따옴표: 거꾸로 쓴 짝(’…‘)은 바로 세우고, 짝이 없는 하나는 지워요. ’26년 같은 줄임표는 그대로 둬요.
+  function fixCurly(s, open, close) {
+    const chars = [...s];
+    let openAt = -1;
+    for (let i = 0; i < chars.length; i++) {
+      const c = chars[i];
+      if (c !== open && c !== close) continue;
+      // ‘25, ’26년처럼 두 자리 숫자 앞의 따옴표는 연도 줄임표라서 그대로 둬요 (‘7979 러닝크루’는 진짜 따옴표)
+      if (/^\d{2}(?!\d)/.test(chars.slice(i + 1, i + 4).join(""))) continue;
+      if (openAt === -1) { chars[i] = open; openAt = i; }
+      else { chars[i] = close; openAt = -1; }
+    }
+    if (openAt !== -1) chars.splice(openAt, 1);
+    return chars.join("");
+  }
+
+  function cleanText(text) {
+    let s = String(text ?? "");
+    if (!s) return "";
+    s = fixStraight(s, '"');
+    s = fixStraight(s, "'");
+    s = fixCurly(s, "“", "”");
+    s = fixCurly(s, "‘", "’");
+    for (let i = 0; i < 3; i++) {
+      const before = s;
+      s = s.replace(LEAD_MARK, "").replace(LEAD_HEAD_PAREN, "").replace(LEAD_HEAD_COLON, "");
+      if (s === before) break;
+    }
+    return s;
+  }
+
+  globalThis.YbfAmount = { extractAmount, cleanText };
+})();

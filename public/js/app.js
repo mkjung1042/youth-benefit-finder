@@ -17,6 +17,7 @@
   let currentMatches = [];
   let matchInfo = new Map(); // 정책 id → { reasons, warns, score }
   let hiddenCount = 0;
+  let dataLabel = ""; // 결과 위에 보여줄 데이터 출처·기준일
 
   const $ = (id) => document.getElementById(id);
 
@@ -37,6 +38,8 @@
       const today = new Date(); today.setHours(0, 0, 0, 0);
       const days = Math.round((new Date(deadline + "T00:00:00") - today) / 86400000);
       if (days < 0) return '<span class="badge text">마감</span>';
+      // 한 달 넘게 남은 정책은 D-day 대신 마감 날짜를 차분하게 보여줘요
+      if (days > 30) return `<span class="badge text">${deadline.replace(/-/g, ".")} 마감</span>`;
       const label = days === 0 ? "D-DAY" : "D-" + days;
       return `<span class="badge${days <= 7 ? " soon" : ""}">${label}</span>`;
     }
@@ -170,6 +173,10 @@
   function cardHtml(p) {
     const info = matchInfo.get(p.id) || { reasons: [], warns: [] };
     const meta = [p.org, regionLabel(p)].filter(Boolean).join(" · ");
+    // 원문에서 그대로 잘라 온 금액 구절. 못 찾으면 줄을 만들지 않아요.
+    const amount = window.YbfAmount ? window.YbfAmount.extractAmount(p) : null;
+    // AI가 꺼져 있으면 설명을 기다릴 필요가 없어서, 로딩 없이 바로 보여줘요
+    if (!aiEnabled() && !reasonCache.has(p.id)) reasonCache.set(p.id, fallbackReason(p));
     const reason = reasonCache.get(p.id);
     const fit = info.reasons.slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("");
     const warn = info.warns.slice(0, 2).map((w) => `<li>${esc(w)}</li>`).join("");
@@ -180,11 +187,12 @@
           <h3>${esc(p.name)}</h3>
           ${meta ? `<p class="card-meta">${esc(meta)}</p>` : ""}
         </div>
-        <p class="benefit">${esc(p.benefit)}</p>
+        ${amount ? `<p class="amount">${esc(amount)}</p>` : ""}
+        <p class="benefit">${esc(window.YbfAmount ? window.YbfAmount.cleanText(p.benefit) : p.benefit)}</p>
         <div class="why">
           <div class="why-title">왜 나에게 맞을까요?</div>
           ${fit ? `<ul class="fit">${fit}</ul>` : ""}
-          <div class="why-text${reason ? "" : " loading"}">${reason ? esc(reason) : aiEnabled() ? "AI가 분석 중..." : "조건 확인 중..."}</div>
+          ${reason === "" ? "" : `<div class="why-text${reason ? "" : " loading"}">${reason ? esc(reason) : "AI가 분석 중..."}</div>`}
           ${warn ? `<ul class="warn">${warn}</ul>` : ""}
         </div>
         <div class="actions">
@@ -206,7 +214,8 @@
     shownCount = PAGE_SIZE;
     $("summary").innerHTML = list.length
       ? `<div class="summary-row"><div><span class="count">${list.length.toLocaleString()}</span>개의 혜택이 내 조건에 맞아요
-           <p class="summary-sub">전체 ${policies.length.toLocaleString()}개 중 자격이 맞는 정책만, 나에게 더 딱 맞는 순서로 보여줘요${hiddenCount ? ` · 참여형 정책 ${hiddenCount}개는 숨김 <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</p></div>
+           <p class="summary-sub">전체 ${policies.length.toLocaleString()}개 중 자격이 맞는 정책만, 나에게 더 딱 맞는 순서로 보여줘요${hiddenCount ? ` · 참여형 정책 ${hiddenCount}개는 숨김 <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</p>
+           <p class="summary-source">${dataLabel ? esc(dataLabel) + " · " : ""}자격은 참고용이에요. 세부 요건은 신청 페이지에서 꼭 확인해 주세요.</p></div>
          <button type="button" class="share-btn" id="share-btn">🔗 결과 공유</button></div>`
       : `조건에 맞는 혜택을 찾지 못했어요<br><span class="empty">필요한 분야를 더 고르거나, 학력·혼인 같은 조건을 확인해 주세요.${hiddenCount ? ` 참여형 정책 ${hiddenCount}개는 숨겨져 있어요. <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</span>`;
     renderFilters();
@@ -228,6 +237,8 @@
     const card = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
     if (!card) return;
     const el = card.querySelector(".why-text");
+    if (!el) return;
+    if (!text) { el.remove(); return; }
     el.textContent = text;
     el.classList.remove("loading");
   }
@@ -237,7 +248,8 @@
     const info = matchInfo.get(p.id);
     if (!currentUser || !info) return DEFAULT_REASON;
     if (!info.reasons.length) return "나이·지역 제한이 없는 정책이라 누구나 신청을 검토할 수 있어요.";
-    return "적힌 조건이 모두 맞아요. 세부 요건은 신청 페이지에서 확인해 주세요.";
+    // 맞는 조건은 위 체크 목록이 이미 보여줘요. 같은 문장을 카드마다 반복하지 않아요.
+    return "";
   }
 
   async function loadReasons(list) {
@@ -668,8 +680,7 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("chat-modal").hidden) closeChat(); });
 
   function refreshAiStatus() {
-    $("ai-status").textContent = aiOn ? "Gemini 연결됨 (서버)" : "규칙 기반 모드 (AI 꺼짐)";
-    $("ai-status").className = aiOn ? "ai-on" : "";
+    console.info("[청년혜택 찾기] " + (aiOn ? "AI 연결됨 (서버)" : "규칙 기반 모드"));
     $("smart-title").innerHTML = aiOn ? '<span class="ai">AI</span>에게 한 문장으로 말해보세요' : "한 문장으로 말해보세요";
   }
 
@@ -700,13 +711,16 @@
       if (live && Array.isArray(live.policies) && live.policies.length) {
         policies = live.policies;
         const date = String(live.fetchedAt || "").slice(0, 10);
+        if (/^\d{4}-\d{2}-\d{2}$/.test(date)) dataLabel = `온통청년 공식 데이터 · ${Number(date.slice(5, 7))}월 ${Number(date.slice(8, 10))}일 기준`;
         $("data-source").textContent = `정책 데이터: 온통청년 청년정책 Open API · ${date} 기준 · 신청이 끝난 정책은 빼고 보여줘요`;
       } else {
         const res = await fetch("data/policies.json");
         policies = await res.json();
         $("data-source").textContent = "정책 데이터: 팀이 직접 정리한 예시 정책 15건";
+        dataLabel = "예시 정책 15건";
       }
       $("stat-policies").textContent = policies.length.toLocaleString();
+      $("stat-policies-unit").hidden = false;
       renderSavedCount();
       if (applyUrlConditions()) toast("공유받은 조건으로 찾았어요");
     } catch (err) {
