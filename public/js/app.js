@@ -17,6 +17,7 @@
   let currentMatches = [];
   let matchInfo = new Map(); // 정책 id → { reasons, warns, score }
   let hiddenCount = 0;
+  let lastCountKey = ""; // 같은 조건으로 다시 검색하면 숫자를 다시 움직이지 않아요
   let dataLabel = ""; // 결과 위에 보여줄 데이터 출처·기준일
 
   const $ = (id) => document.getElementById(id);
@@ -213,16 +214,55 @@
   function filteredMatches() {
     return currentFilter === "전체" ? currentMatches : currentMatches.filter((p) => categoryOf(p).name === currentFilter);
   }
+  // ---------- 결과 요약: "도윤님에게 맞는 혜택 39개" (직접 입력이면 "나에게") ----------
+  const reduceMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  function summaryHtml(n) {
+    const active = document.querySelector(".persona-btn.active");
+    const persona = active ? PERSONAS[active.dataset.i] : null;
+    const who = persona ? `${esc(persona.name)}님에게` : "나에게";
+    return `<div class="summary-row"><div>
+        <p class="summary-title">${who} <span class="nobr">맞는 혜택 <span class="count-num" aria-hidden="true">${n.toLocaleString()}</span><span class="sr-only">${n.toLocaleString()}</span>개</span></p>
+        <p class="summary-sub">전체 ${policies.length.toLocaleString()}개 중 자격이 맞는 정책만 보여줘요${hiddenCount ? ` · <span class="nobr">참여형 정책 ${hiddenCount.toLocaleString()}개는 숨김 <button type="button" class="text-btn" id="show-hidden">보기</button></span>` : ""}</p>
+        <p class="summary-source">${dataLabel ? esc(dataLabel) + " · " : ""}자격은 참고용이에요. 세부 요건은 신청 페이지에서 꼭 확인해 주세요.</p></div>
+      <button type="button" class="share-btn" id="share-btn">🔗 결과 공유</button></div>`;
+  }
+  // 숫자: 처음 뜰 때 한 번만 전체 수 → 결과 수로 0.6초 줄어들고, 끝나면 라임 형광펜
+  function startCount(n) {
+    const el = document.querySelector("#summary .count-num");
+    if (!el) return;
+    const key = shareUrl() + "|" + n;
+    const done = () => { el.textContent = n.toLocaleString(); el.classList.add("lime-hl"); };
+    if (key === lastCountKey || reduceMotion() || !("IntersectionObserver" in window)) { lastCountKey = key; done(); return; }
+    lastCountKey = key;
+    const from = policies.length;
+    el.textContent = from.toLocaleString();
+    const run = () => {
+      const t0 = performance.now(), dur = 600;
+      const step = (now) => {
+        if (!el.isConnected) return;
+        const t = Math.min(1, (now - t0) / dur);
+        const e = 1 - Math.pow(1 - t, 3); // ease-out
+        el.textContent = Math.round(from + (n - from) * e).toLocaleString();
+        if (t < 1) requestAnimationFrame(step); else done();
+      };
+      requestAnimationFrame(step);
+    };
+    // 화면에 보일 때 시작해요 (결과로 스크롤되는 동안 끝나버리지 않게)
+    // 2.5초 안에 보이지 않으면 움직이지 않고 바로 결과 수를 보여줘요
+    const fallback = setTimeout(() => { io.disconnect(); done(); }, 2500);
+    const io = new IntersectionObserver((entries) => {
+      if (entries.some((x) => x.isIntersecting)) { io.disconnect(); clearTimeout(fallback); run(); }
+    }, { threshold: 1 });
+    io.observe(el);
+  }
   function renderResults() {
     const list = currentMatches;
     currentFilter = "전체";
     shownCount = PAGE_SIZE;
     $("summary").innerHTML = list.length
-      ? `<div class="summary-row"><div><span class="count">${list.length.toLocaleString()}</span>개의 혜택이 <span class="nobr">내 조건에 맞아요</span>
-           <p class="summary-sub">전체 ${policies.length.toLocaleString()}개 중 자격이 맞는 정책만, 나에게 더 딱 맞는 순서로 보여줘요${hiddenCount ? ` · 참여형 정책 ${hiddenCount}개는 숨김 <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</p>
-           <p class="summary-source">${dataLabel ? esc(dataLabel) + " · " : ""}자격은 참고용이에요. 세부 요건은 신청 페이지에서 꼭 확인해 주세요.</p></div>
-         <button type="button" class="share-btn" id="share-btn">🔗 결과 공유</button></div>`
+      ? summaryHtml(list.length)
       : `조건에 맞는 혜택을 찾지 못했어요<br><span class="empty">필요한 분야를 더 고르거나, 학력·혼인 같은 조건을 확인해 주세요.${hiddenCount ? ` 참여형 정책 ${hiddenCount}개는 숨겨져 있어요. <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</span>`;
+    if (list.length) startCount(list.length);
     renderFilters();
     renderCards();
   }

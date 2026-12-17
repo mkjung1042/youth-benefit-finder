@@ -105,7 +105,7 @@ html { scroll-behavior: smooth; scroll-padding-top: 76px; }
 .landing-in { max-width: 980px; margin: 0 auto; }
 .landing h1 { font-size: clamp(38px, 6.4vw, 76px); line-height: 1.14; font-weight: 900; letter-spacing: -0.04em; margin: 0 0 14px; color: var(--ink); word-break: keep-all; text-wrap: balance; }
 /* 라임 형광펜: 글자 아래쪽에 얇게, 위 글자는 진한 색 */
-.landing h1 .hl { color: var(--ink); background: linear-gradient(transparent 76%, var(--lime) 76%, var(--lime) 89%, transparent 89%); padding: 0 .06em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
+.landing h1 .hl, .lime-hl { color: var(--ink); background: linear-gradient(transparent 76%, var(--lime) 76%, var(--lime) 89%, transparent 89%); padding: 0 .06em; -webkit-box-decoration-break: clone; box-decoration-break: clone; }
 .landing-sub { font-size: clamp(16px, 2vw, 20px); line-height: 1.7; color: var(--ink-2); margin: 0 auto; max-width: 640px; word-break: keep-all; }
 .landing-sub b { color: var(--ink); }
 .landing-cta { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin: 22px 0 24px; }
@@ -150,7 +150,12 @@ html { scroll-behavior: smooth; scroll-padding-top: 76px; }
 .check { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 500; color: var(--muted); margin: 4px 0 16px; }
 .check input { width: 18px; height: 18px; accent-color: var(--brand); }
 .text-btn { border: 0; background: none; color: var(--brand); font: inherit; font-weight: 700; cursor: pointer; padding: 0; text-decoration: underline; }
+/* 결과 요약 제목: "도윤님에게 맞는 혜택 39개" — 숫자만 1.3배, 라임 형광펜은 첫 화면과 같은 규칙 */
+.summary-title { margin: 0; font-size: 24px; font-weight: 700; line-height: 1.4; color: var(--ink); }
+.count-num { font-size: 1.3em; font-weight: 900; font-variant-numeric: tabular-nums; }
 .summary-sub { margin: 6px 0 0; font-size: 14px; font-weight: 500; color: var(--muted); }
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
+@media (max-width: 640px) { .summary-title { font-size: 21px; } }
 .summary-source { margin: 4px 0 0; font-size: 13px; font-weight: 500; color: var(--ink-2); }
 
 /* ---------- 결과 카드: 높이 맞추기 ---------- */
@@ -207,3 +212,5 @@ html { scroll-behavior: smooth; scroll-padding-top: 76px; }
 .input-grid .calc .calc-row input { flex: 1 1 120px; }
 .input-grid .calc .calc-row button { flex: 1 1 100%; }
 .input-grid .calc .calc-work { gap: 10px; }
+/* '결과 공유' 버튼은 제목 줄 옆에 */
+#summary .summary-row { align-items: flex-start; }

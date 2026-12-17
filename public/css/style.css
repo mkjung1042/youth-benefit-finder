@@ -159,7 +159,6 @@
   .primary-btn:hover { filter: brightness(1.08); }
 
   #summary { margin: 36px 0 16px; font-size: 22px; font-weight: 700; }
-  #summary .count { color: var(--brand); font-size: 36px; font-weight: 900; }
   .empty { color: var(--muted); font-size: 16px; font-weight: 400; }
 
   .card {
@@ -349,8 +348,6 @@
   .primary-btn { min-height: 56px; font-size: 18px; margin-top: 24px; }
 
   #summary { margin: 48px 0 20px; font-size: 24px; }
-  /* 결과 수: 숫자에 딱 맞는 라임 배경, 옆 문장과 글자 아랫선(baseline) 맞춤 */
-  #summary .count { font-size: 40px; background: var(--lime); color: var(--on-lime); border-radius: 10px; padding: 0 .2em; margin-right: 6px; display: inline-block; line-height: 1.08; vertical-align: baseline; font-variant-numeric: tabular-nums; }
 
   .card { padding: 28px; border-radius: 28px; margin-bottom: 20px; }
   .card h3 { font-size: 22px; line-height: 1.4; }
