@@ -178,6 +178,8 @@
     const meta = [p.org, regionLabel(p)].filter(Boolean).join(" · ");
     // 원문에서 그대로 잘라 온 금액 구절. 못 찾으면 줄을 만들지 않아요.
     const amount = window.YbfAmount ? window.YbfAmount.extractAmount(p) : null;
+    // 설명 줄: 금액 줄과 겹치는 앞부분은 빼고, 남는 게 없으면 줄을 숨겨요
+    const rest = window.YbfAmount ? window.YbfAmount.benefitRest(p.benefit, amount) : shown(p.benefit);
     // AI가 꺼져 있으면 설명을 기다릴 필요가 없어서, 로딩 없이 바로 보여줘요
     if (!aiEnabled() && !reasonCache.has(p.id)) reasonCache.set(p.id, fallbackReason(p));
     const reason = reasonCache.get(p.id);
@@ -191,7 +193,7 @@
           ${meta ? `<p class="card-meta">${esc(meta)}</p>` : ""}
         </div>
         ${amount ? `<p class="amount">${esc(amount)}</p>` : ""}
-        <p class="benefit">${esc(shown(p.benefit))}</p>
+        ${rest ? `<p class="benefit">${esc(rest)}</p>` : ""}
         <div class="why">
           <div class="why-title">왜 나에게 맞을까요?</div>
           ${fit ? `<ul class="fit">${fit}</ul>` : ""}
@@ -216,7 +218,7 @@
     currentFilter = "전체";
     shownCount = PAGE_SIZE;
     $("summary").innerHTML = list.length
-      ? `<div class="summary-row"><div><span class="count">${list.length.toLocaleString()}</span>개의 혜택이 내 조건에 맞아요
+      ? `<div class="summary-row"><div><span class="count">${list.length.toLocaleString()}</span>개의 혜택이 <span class="nobr">내 조건에 맞아요</span>
            <p class="summary-sub">전체 ${policies.length.toLocaleString()}개 중 자격이 맞는 정책만, 나에게 더 딱 맞는 순서로 보여줘요${hiddenCount ? ` · 참여형 정책 ${hiddenCount}개는 숨김 <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</p>
            <p class="summary-source">${dataLabel ? esc(dataLabel) + " · " : ""}자격은 참고용이에요. 세부 요건은 신청 페이지에서 꼭 확인해 주세요.</p></div>
          <button type="button" class="share-btn" id="share-btn">🔗 결과 공유</button></div>`
@@ -723,7 +725,6 @@
         dataLabel = "예시 정책 15건";
       }
       $("stat-policies").textContent = policies.length.toLocaleString();
-      $("stat-policies-unit").hidden = false;
       renderSavedCount();
       if (applyUrlConditions()) toast("공유받은 조건으로 찾았어요");
     } catch (err) {

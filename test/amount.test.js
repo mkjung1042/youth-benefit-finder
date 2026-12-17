@@ -93,3 +93,28 @@ test("그 밖의 원문 글자는 바꾸지 않아요", () => {
 test("금액 줄도 같은 정리를 거쳐요", () => {
   assert.equal(amt('"ㅇ (내용) 참여자 참여수당(1인 20만원) 및 지자체 사업비(1인 80만원) 지급'), "참여자 참여수당(1인 20만원) 및 지자체 사업비(1인 80만원) 지급");
 });
+
+const { benefitRest } = globalThis.YbfAmount;
+
+test("설명이 금액 줄과 같은 내용으로 시작하면 그 부분을 빼요", () => {
+  assert.equal(benefitRest("지원(1인 연 2회, 최대 20만원 한도) 시험 응시료 실비 지원", "지원(1인 연 2회, 최대 20만원 한도) 시험 응시료"), "실비 지원");
+  assert.equal(benefitRest("ㅇ (내용) 참여자 참여수당(1인 20만원) 지급, 교육 운영", "참여자 참여수당(1인 20만원) 지급"), "교육 운영");
+  // 띄어쓰기가 달라도 같은 내용이면 같다고 봐요
+  assert.equal(benefitRest("월  20만원 지원 - 최대 12개월", "월 20만원 지원"), "최대 12개월");
+});
+
+test("빼고 남는 게 없으면 빈 문자열 (설명 줄을 숨겨요)", () => {
+  const t = "실제 납부하는 월세 최대 20만원까지 지원(※생애 1회, 최대 24개월)";
+  assert.equal(benefitRest(t, t), "");
+  assert.equal(benefitRest("1인당 월 50만원 지급.", "1인당 월 50만원 지급"), "");
+});
+
+test("금액 줄과 다르게 시작하면 설명은 그대로예요 (정리만)", () => {
+  const t = "사회에 갓 진입한 청년층의 주거비 부담 완화";
+  assert.equal(benefitRest(t, "월 임차료 지원(최대 20만원)"), t);
+  assert.equal(benefitRest(t, null), t);
+  assert.equal(benefitRest("ㅇ 청년 마음건강 지원", null), "청년 마음건강 지원");
+  // 금액이 설명 중간에 있으면 앞부분만 같은 게 아니라서 그대로 둬요
+  assert.equal(benefitRest("교육비 지원 및 월 20만원 지급", "월 20만원 지급"), "교육비 지원 및 월 20만원 지급");
+  assert.equal(benefitRest("", "월 20만원"), "");
+});

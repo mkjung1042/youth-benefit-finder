@@ -121,5 +121,20 @@
     return s;
   }
 
-  globalThis.YbfAmount = { extractAmount, cleanText };
+  // 카드 설명 줄: 금액 줄과 같은 내용으로 시작하면 그 부분을 빼요 (띄어쓰기 차이는 무시). 남는 게 없으면 "".
+  function benefitRest(benefit, amount) {
+    const b = cleanText(benefit);
+    if (!amount) return b;
+    let i = 0, j = 0;
+    const ws = /\s/;
+    while (j < amount.length) {
+      if (ws.test(amount[j])) { j++; continue; }
+      while (i < b.length && ws.test(b[i])) i++;
+      if (i >= b.length || b[i] !== amount[j]) return b; // 앞부분이 다르면 그대로
+      i++; j++;
+    }
+    return b.slice(i).replace(/^[\s,·.\-–:：/]+/, "").trim();
+  }
+
+  globalThis.YbfAmount = { extractAmount, cleanText, benefitRest };
 })();

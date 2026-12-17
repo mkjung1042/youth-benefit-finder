@@ -7,6 +7,9 @@
     --brand-tint: #DCD9FA;     /* 연한 hover, 로딩 반짝임 */
     --on-brand: #FFFFFF;
     --on-brand-muted: #DCD9FA;
+    /* 라임: 첫 화면과 결과 요약에서만 써요. 위 글자는 항상 진한 색, 카드 안에는 쓰지 않아요 */
+    --lime: #C6F432;
+    --on-lime: #1A2E05;          /* 라임 위 11.40:1 */
     /* 마감 임박(7일 이내): 연한 주홍 배경 + 진한 주홍 글자 (5.91:1) */
     --urgent: #A82C17;
     --urgent-soft: #FDE9E4;
@@ -18,6 +21,7 @@
     --paper: #F5F5FB;
     --card: #FFFFFF;
     --surface-2: #FAFAFD;
+    --why-bg: #F3F2FC;          /* 근거 상자: 인디고 글자 6.3:1, 주의 글자 5.3:1 이상 */
     --chip-bg: #F0F0F6;
     --line: #E4E3EE;
     /* 어두운 면 (상담 말풍선 등 예전 규칙용) */
@@ -345,7 +349,8 @@
   .primary-btn { min-height: 56px; font-size: 18px; margin-top: 24px; }
 
   #summary { margin: 48px 0 20px; font-size: 24px; }
-  #summary .count { font-size: 40px; }
+  /* 결과 수: 숫자에 딱 맞는 라임 배경, 옆 문장과 글자 아랫선(baseline) 맞춤 */
+  #summary .count { font-size: 40px; background: var(--lime); color: var(--on-lime); border-radius: 10px; padding: 0 .2em; margin-right: 6px; display: inline-block; line-height: 1.08; vertical-align: baseline; font-variant-numeric: tabular-nums; }
 
   .card { padding: 28px; border-radius: 28px; margin-bottom: 20px; }
   .card h3 { font-size: 22px; line-height: 1.4; }
@@ -471,7 +476,6 @@
   #results .card { margin-bottom: 0; display: flex; flex-direction: column; }
   #results { align-items: start; }
   /* 설명 길이가 달라도 접힌 카드는 높이가 비슷하게 맞춰져요 */
-  #results .card h3 { min-height: calc(22px * 1.4 * 2); }
   #results .actions { margin-top: 18px; padding-top: 0; }
   #results .benefit { min-height: calc(16px * 1.65 * 2); }
   .swipe-hint { display: none; font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 8px; }
