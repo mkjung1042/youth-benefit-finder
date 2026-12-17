@@ -64,8 +64,8 @@
     return out.length >= 4 ? out : null;
   }
 
-  // 개인이 아니라 기업·기관이 받는 금액이에요. 이런 구절은 금액 줄로 쓰지 않아요.
-  const NOT_PERSONAL = /기업별|기관별|사업장|법인/;
+  // 개인이 아니라 기업·기관·법인이 받는 금액이에요. 이런 구절은 금액 줄로 쓰지 않아요. (사업장 임대료는 청년창업자 본인 혜택이라 보여줘요)
+  const NOT_PERSONAL = /기업별|기관별|법인/;
 
   function extractAmount(p) {
     if (!p) return null;

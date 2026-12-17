@@ -25,6 +25,9 @@
     return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   }
 
+  // 화면에 보여줄 정책 원문: 맨 앞 기호·머리말과 짝 안 맞는 따옴표만 정리해요 (amount.js)
+  const shown = (text) => (window.YbfAmount ? window.YbfAmount.cleanText(text) : String(text ?? ""));
+
   function toast(msg) {
     const t = $("toast");
     t.textContent = msg;
@@ -188,7 +191,7 @@
           ${meta ? `<p class="card-meta">${esc(meta)}</p>` : ""}
         </div>
         ${amount ? `<p class="amount">${esc(amount)}</p>` : ""}
-        <p class="benefit">${esc(window.YbfAmount ? window.YbfAmount.cleanText(p.benefit) : p.benefit)}</p>
+        <p class="benefit">${esc(shown(p.benefit))}</p>
         <div class="why">
           <div class="why-title">왜 나에게 맞을까요?</div>
           ${fit ? `<ul class="fit">${fit}</ul>` : ""}
@@ -296,8 +299,8 @@
       const how = pick(/신청|접수|온라인|방문|포털|사이트|앱/);
       if (how.length) return how.slice(0, 2).join(" ") + tail;
     }
-    if (/얼마|금액|혜택|지원/.test(question)) return `${policy.benefit}.` + tail;
-    return (sentences.slice(0, 2).join(" ") || policy.benefit || "") + tail;
+    if (/얼마|금액|혜택|지원/.test(question)) return `${shown(policy.benefit)}.` + tail;
+    return (sentences.slice(0, 2).join(" ") || shown(policy.benefit)) + tail;
   }
 
   // ===== AI 대화창 (모달) =====
@@ -313,7 +316,7 @@
     chatPolicyId = id;
     $("chat-kicker").textContent = aiEnabled() ? "AI에게 더 물어보기" : "이 정책 더 물어보기";
     $("chat-title").textContent = policy.name;
-    $("chat-benefit").textContent = policy.benefit || "";
+    $("chat-benefit").textContent = shown(policy.benefit);
     const log = chatLog(id);
     if (!log.children.length) log.innerHTML = `<div class="a">안녕하세요! '${esc(policy.name)}'에 대해 궁금한 걸 물어보세요.</div>`;
     $("chat-body").replaceChildren(log);
@@ -410,7 +413,7 @@
     const list = loadSaved().map((id) => policies.find((p) => p.id === id)).filter(Boolean);
     $("saved-list").innerHTML = list.length
       ? list.map((p) => `<li class="saved-item" data-id="${esc(p.id)}">
-          <div><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span><b>${esc(p.name)}</b><p>${esc(p.benefit)}</p></div>
+          <div><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span><b>${esc(p.name)}</b><p>${esc(shown(p.benefit))}</p></div>
           <div class="saved-actions"><a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
           <button type="button" class="saved-remove">삭제</button></div></li>`).join("")
       : `<li class="saved-empty">아직 저장한 정책이 없어요. 결과 카드의 ☆ 관심 저장을 눌러 보세요.</li>`;
