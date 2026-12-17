@@ -214,3 +214,15 @@ html { scroll-behavior: smooth; scroll-padding-top: 76px; }
 .input-grid .calc .calc-work { gap: 10px; }
 /* '결과 공유' 버튼은 제목 줄 옆에 */
 #summary .summary-row { align-items: flex-start; }
+/* 소득 칸: 단위 "만 원"을 항상 보여주고, 단위가 의심되면 바로 아래에서 바꿀지 물어봐요 */
+.unit-field { position: relative; }
+.unit-field input { padding-right: 52px; -moz-appearance: textfield; appearance: textfield; }
+.unit-field input::-webkit-inner-spin-button, .unit-field input::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+.unit-field .unit { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font-size: 14px; font-weight: 500; color: var(--muted); pointer-events: none; }
+.unit-hint, .calc-result .unit-ask { display: block; margin: 8px 0 0; padding: 10px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn-ink); font-size: 13px; line-height: 1.6; }
+.unit-hint[hidden] { display: none; }
+.unit-hint b, .calc-result .unit-ask b { color: var(--ink); }
+.calc-result .unit-ask { font-weight: 500; }
+.calc-result .unit-ask .text-btn, .unit-hint .text-btn { color: var(--warn-ink); font-size: 13px; font-weight: 700; }
+.unit-fix { margin-left: 4px; font: inherit; font-weight: 700; font-size: 13px; padding: 4px 10px; border-radius: 8px; border: 0; background: var(--brand); color: var(--on-brand); cursor: pointer; }
+.unit-fix:hover { background: var(--brand-strong); }

@@ -159,6 +159,8 @@
     if (u.interests) setPicked("interests", u.interests);
     if (u.tags) setPicked("tags", u.tags);
     if ("showAll" in u) $("show-all").checked = Boolean(u.showAll);
+    checkIncomeUnit("income");
+    checkIncomeUnit("hh-income");
   }
 
   const PAGE_SIZE = 24;
@@ -567,13 +569,8 @@
       else if (/지방/.test(t)) user.region = "기타";
     }
 
-    const monthly = t.match(/월\s*(?:급|소득|수입)?\s*(?:은|이|는)?\s*(\d+)\s*만/);
-    const thousand = t.match(/(\d+(?:\.\d+)?)\s*천/);
-    const manwon = t.match(/(\d{3,5})\s*만/);
-    if (/소득\s*(?:이|은)?\s*없|수입\s*(?:이|은)?\s*없|무직|백수/.test(t)) user.income = 0;
-    else if (monthly) user.income = parseInt(monthly[1], 10) * 12;
-    else if (thousand) user.income = Math.round(parseFloat(thousand[1]) * 1000);
-    else if (manwon) user.income = parseInt(manwon[1], 10);
+    // 연소득(만 원/연) 해석은 income.js에서 해요
+    user.income = window.YbfIncome.parseIncome(t);
 
     if (/창업/.test(t)) user.employment = "창업준비";
     else if (/프리랜서/.test(t)) user.employment = "프리랜서";
@@ -677,13 +674,54 @@
   const WEEKS_PER_YEAR = 52;
   $("calc-type").addEventListener("change", () => {
     $("calc-work").hidden = $("calc-type").value !== "hour";
-    $("calc-amount").placeholder = { hour: "시급 (원) 예: 10030", month: "월급 (원) 예: 2500000", year: "연봉 (원) 예: 30000000" }[$("calc-type").value];
+    $("calc-amount").placeholder = { hour: "시급 (원) 예: 10320", month: "월급 (원) 예: 2500000", year: "연봉 (원) 예: 30000000" }[$("calc-type").value];
   });
   $("calc-type").dispatchEvent(new Event("change"));
-  function calcIncome() {
+  // 소득·가구소득 칸: 100,000 이상이면 원 단위로 쓴 것 같아서 만 원으로 바꿀지 물어봐요
+  function checkIncomeUnit(id) {
+    const hint = $(id + "-hint");
+    const key = String($(id).value);
+    const fix = window.YbfIncome.suggestIncomeFix(key);
+    // 값이 없거나 정상이면, 또는 이 값을 '그대로 두기'로 했으면 숨겨요
+    if (fix === null || hint.dataset.keep === key) { hint.hidden = true; hint.innerHTML = ""; delete hint.dataset.for; return; }
+    // 같은 값이면 다시 그리지 않아요 (칸을 벗어나며 '바꾸기'를 누르는 순간 버튼이 바뀌어 클릭이 사라지지 않게)
+    if (hint.dataset.for === key && !hint.hidden) return;
+    hint.dataset.for = key;
+    const fmt = window.YbfIncome.formatMan;
+    hint.innerHTML = `${fmt(Number(key))}으로 읽혀요. 원 단위로 쓰셨다면 <b>${fmt(fix)}</b>으로 바꿀까요? <button type="button" class="unit-fix" data-target="${id}" data-value="${fix}">바꾸기</button> <button type="button" class="text-btn unit-keep" data-target="${id}">그대로 두기</button>`;
+    hint.hidden = false;
+  }
+  ["income", "hh-income"].forEach((id) => {
+    $(id).addEventListener("input", () => checkIncomeUnit(id));
+    $(id).addEventListener("change", () => checkIncomeUnit(id));
+  });
+  document.addEventListener("click", (e) => {
+    const keep = e.target.closest(".unit-keep[data-target]");
+    if (keep) {
+      const hint = $(keep.dataset.target + "-hint");
+      hint.dataset.keep = String($(keep.dataset.target).value);
+      checkIncomeUnit(keep.dataset.target);
+      $(keep.dataset.target).focus();
+      return;
+    }
+    const btn = e.target.closest(".unit-fix[data-target]");
+    if (!btn) return;
+    const input = $(btn.dataset.target);
+    input.value = btn.dataset.value;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    input.focus();
+  });
+
+  function calcIncome(confirmed) {
     const won = Number($("calc-amount").value);
     if (!won || won < 0) { toast("금액을 원 단위로 입력해 주세요"); $("calc-amount").focus(); return; }
     const type = $("calc-type").value;
+    // 월급이 10,000원 미만이면 만 원으로 쓴 것 같아서, 넣기 전에 원으로 바꿀지 물어봐요
+    const monthWon = type === "month" && confirmed !== true ? window.YbfIncome.suggestMonthlyWon(won) : null;
+    if (monthWon !== null) {
+      $("calc-result").innerHTML = `<span class="unit-ask" role="status">월급 ${won.toLocaleString()}원은 너무 적어요. 만 원으로 쓰셨다면 <b>${monthWon.toLocaleString()}원</b>(${won.toLocaleString()}만 원)으로 바꿀까요? <button type="button" class="unit-fix calc-fix" data-value="${monthWon}">바꾸기</button> <button type="button" class="text-btn calc-keep">${won.toLocaleString()}원 그대로</button></span>`;
+      return;
+    }
     let days = 0, hours = 0;
     if (type === "hour") {
       days = Number($("calc-days").value);
@@ -694,12 +732,18 @@
     const yearWon = type === "hour" ? won * hours * days * WEEKS_PER_YEAR : type === "month" ? won * 12 : won;
     const man = Math.round(yearWon / 10000);
     $("income").value = man;
+    checkIncomeUnit("income");
     document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
     const how = type === "hour" ? `시급 ${won.toLocaleString()}원 × 하루 ${hours}시간 × 주 ${days}일 × 52주` : type === "month" ? `월급 ${won.toLocaleString()}원 × 12개월` : `연봉 ${won.toLocaleString()}원`;
     $("calc-result").textContent = `연 ${man.toLocaleString()}만 원 (${how}) → 연소득 칸에 넣었어요`;
     toast("연소득에 입력했어요. 나머지 조건을 확인하고 검색하세요");
   }
-  $("calc-btn").addEventListener("click", calcIncome);
+  $("calc-btn").addEventListener("click", () => calcIncome());
+  $("calc-result").addEventListener("click", (e) => {
+    const fix = e.target.closest(".calc-fix");
+    if (fix) { e.stopPropagation(); $("calc-amount").value = fix.dataset.value; calcIncome(true); return; }
+    if (e.target.closest(".calc-keep")) calcIncome(true);
+  });
   ["calc-amount", "calc-days", "calc-hours"].forEach((id) =>
     $(id).addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); calcIncome(); } }));
 
