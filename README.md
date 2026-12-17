@@ -104,6 +104,8 @@ flowchart LR
 | 개발 도구 | Kiro (steering, spec) | 5명이 같은 데이터 형식·API 명세로 동시에 개발 |
 | 대안 | AWS Lambda + Amazon Bedrock (`aws-lambda/`) | 해커톤 당시 작성, AWS 계정이 생기면 전환 가능 |
 
+기술 정리: [docs/tech-stack.md](docs/tech-stack.md)
+
 ## 실행 방법
 
 Node.js 18 이상이 필요합니다. 설치할 패키지는 없습니다.
