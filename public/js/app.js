@@ -403,6 +403,7 @@
       $("summary").innerHTML = browseSummaryHtml(list.length);
       renderFilters();
       renderCards();
+      renderNearMisses();
       return;
     }
     $("summary").innerHTML = list.length
@@ -411,6 +412,7 @@
     if (list.length) startCount(list.length);
     renderFilters();
     renderCards();
+    renderNearMisses();
   }
   function renderCards() {
     const all = filteredMatches();
@@ -428,6 +430,43 @@
     queueFloating();
   }
   $("more").addEventListener("click", () => { shownCount += PAGE_SIZE; renderCards(); });
+
+  // ---------- 아깝게 빠진 혜택: 조건 하나만 달라서 빠진 정책 (최대 6개, 접힌 상자) ----------
+  function renderNearMisses() {
+    const box = $("near");
+    const near = !browseField && currentUser ? window.YbfMatch.findNearMisses(currentUser, openPolicies(), 6) : [];
+    box.hidden = !near.length;
+    box.open = false;
+    $("near-n").textContent = near.length;
+    $("near-list").innerHTML = near.map(nearHtml).join("");
+  }
+  function nearHtml({ p, miss }) {
+    const field = fieldOf(p);
+    const amount = window.YbfAmount ? window.YbfAmount.extractAmount(p) : null;
+    const detail = p.detailUrl || p.url;
+    const add = miss.key === "interest" && miss.need && !(currentUser.interests || []).includes(miss.need)
+      ? `<button type="button" class="near-add" data-field="${esc(miss.need)}">${icon("i-plus")}이 분야도 보기</button>` : "";
+    return `
+      <article class="near-card" data-id="${esc(p.id)}">
+        <div class="card-badges">${deadlineBadge(p.deadline)}<span class="cat">${icon(FIELD_ICONS[field] || "i-sliders")}${esc(fieldLabel(field))}</span></div>
+        <h3>${esc(nameOf(p))}</h3>
+        ${amount ? `<p class="amount">${esc(amount)}</p>` : ""}
+        <p class="near-why">${icon("i-info")}<span>${esc(window.YbfMatch.missText(miss, FIELD_NAMES))}</span></p>
+        <div class="near-actions">${add}${detail ? `<a class="text-link" href="${esc(detail)}" target="_blank" rel="noopener">자세히<span class="sr-only"> (새 창)</span></a>` : ""}</div>
+      </article>`;
+  }
+  // [이 분야도 보기]: 관심 분야에 넣고 다시 찾아요
+  $("near-list").addEventListener("click", (e) => {
+    const b = e.target.closest(".near-add");
+    if (!b) return;
+    const field = b.dataset.field;
+    setPicked("interests", [...new Set([...picked("interests"), field])]);
+    if (search()) toast(`관심 분야에 '${FIELD_NAMES[field] || field}'${objJosa(FIELD_NAMES[field] || field)} 넣었어요`);
+  });
+  function objJosa(word) {
+    const c = String(word).charCodeAt(String(word).length - 1);
+    return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? "을" : "를";
+  }
 
   function setReason(id, text) {
     reasonCache.set(id, text);
