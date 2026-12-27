@@ -50,3 +50,33 @@ test("원인 ① 대상이 아니라 우대·제외·예시로 나오는 단어�
 test("원인 ① 이미 다른 특화 대상 코드가 있으면 글에서 읽은 수급자를 더하지 않아요 (조건이 느슨해지지 않게)", () => {
   assert.deepEqual(build({ sbizCd: "0014005", plcySprtCn: "(대상) 기초생활수급자" }).sbiz, ["0014005"]);
 });
+
+test("원인 ② 참여 제한·추가 자격의 출생연도를 나이 조건으로 바꿔요 (만든 날 기준)", () => {
+  // 2026년에 2009년생 이후 = 만 17세까지
+  const a = build({ sprtTrgtMinAge: "18", sprtTrgtMaxAge: "26", ptcpPrpTrgtCn: "'2009년생 이후부터 지원 가능" });
+  assert.deepEqual([a.minAge, a.maxAge, a.birthNote], [18, 17, "2009년생 이후"]);
+  assert.equal(build({ plcySprtCn: "(사업대상) 만18세~26세 청년('09년생부터 지원)" }).maxAge, 17);
+  // 1992.1.1. 이후 출생 = 2026년 12월에 만 34세까지
+  const b = build({ addAplyQlfcCndCn: "1992.1.1. 이후 출생자" });
+  assert.deepEqual([b.minAge, b.maxAge, b.birthNote], [19, 34, "1992년생 이후"]);
+  // 1월 1일이 아니면 생일이 지났는지까지 봐요: 1990.12.31. 이후 출생 → 12월 27일에는 만 35세까지
+  assert.equal(build({ addAplyQlfcCndCn: "1990년 12월 31일 이후 출생한 청년" }).maxAge, 35);
+  // 기간: 1987.1.1.~2007.12.31. 출생자 → 만 18~39세, 온통청년 코드(19~45세)와 겹치는 19~39세
+  const c = build({ sprtTrgtMaxAge: "45", addAplyQlfcCndCn: "1987. 1. 1. ~ 2007. 12. 31. 출생자" });
+  assert.deepEqual([c.minAge, c.maxAge, c.birthNote], [19, 39, "1987~2007년생"]);
+  // 이전 출생 → 아래쪽 나이
+  assert.equal(build({ sprtTrgtMinAge: "0", addAplyQlfcCndCn: "2007.1.1. 이전 출생자" }).minAge, 19);
+});
+
+test("원인 ② 출생연도가 코드보다 좁히지 않으면(원문 오타 포함) 코드 나이를 그대로 써요", () => {
+  // "15세~34세, 2026년 기준 1992. 1. 1.~2021. 12. 31. 출생" (2011을 2021로 잘못 적음)
+  const a = build({ sprtTrgtMinAge: "15", sprtTrgtMaxAge: "34", plcySprtCn: "청년층(15세~34세, 2026년 기준 1992. 1. 1.~2021. 12. 31. 출생)" });
+  assert.deepEqual([a.minAge, a.maxAge, a.birthNote], [15, 34, undefined]);
+});
+
+test("원인 ② 자녀의 출생일이나 출생연도 없는 문장은 나이 조건으로 보지 않아요", () => {
+  const a = build({ plcySprtCn: "2024년 1월 1일 이후 출생한 자녀를 둔 청년 부부" });
+  assert.deepEqual([a.minAge, a.maxAge, a.birthNote], [19, 39, undefined]);
+  assert.equal(build({ addAplyQlfcCndCn: "자녀(2023.1.1. 이후 출생자) 양육 가구" }).maxAge, 39);
+  assert.equal(build({ addAplyQlfcCndCn: "1월 1일 이후 출생자" }).maxAge, 39);
+});

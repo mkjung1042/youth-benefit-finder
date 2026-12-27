@@ -67,7 +67,10 @@
     if (p.interest && (user.interests || []).length && !user.interests.includes(p.interest)) fail({ key: "interest", need: p.interest });
 
     // 나이
-    if (user.age < p.minAge || user.age > p.maxAge) fail({ key: "age", min: p.minAge, max: p.maxAge, age: user.age, young: user.age < p.minAge });
+    // 출생연도로 정한 나이("2009년생 이후")는 이유도 출생연도로 써요
+    const birth = p.birthNote ? `${p.birthNote}${/(년생|까지)$/.test(p.birthNote) ? "" : " 출생자"} 대상` : "";
+    if (user.age < p.minAge || user.age > p.maxAge) fail({ key: "age", min: p.minAge, max: p.maxAge, age: user.age, young: user.age < p.minAge, ...(birth ? { birth } : {}) });
+    else if (birth) reasons.push(birth);
     else if (p.maxAge < 99) reasons.push(`만 ${p.minAge}~${p.maxAge}세 대상`);
     else if (p.minAge > 0) reasons.push(`만 ${p.minAge}세 이상 대상`);
 
@@ -224,7 +227,8 @@
     switch (m.key) {
       case "income": return `연소득 기준(${won(m.max)}만 원)보다 ${won(m.income - m.max)}만 원 많아요`;
       case "median": return `가구 소득이 중위소득 ${m.pct}%(${m.hh}인 가구 월 ${won(m.limit / 10000)}만 원)보다 월 ${won((m.monthly - m.limit) / 10000)}만 원 많아요`;
-      case "age": return m.young ? `만 ${m.min}세부터예요. ${m.min - m.age === 1 ? "내년에" : `${m.min - m.age}년 뒤에`} 해당돼요` : `만 ${m.max}세까지예요`;
+      case "age": if (m.birth) return `${m.birth}이에요`;
+        return m.young ? `만 ${m.min}세부터예요. ${m.min - m.age === 1 ? "내년에" : `${m.min - m.age}년 뒤에`} 해당돼요` : `만 ${m.max}세까지예요`;
       case "interest": { const n = names[m.need] || m.need; return `관심 분야에 '${n}'${objJosa(n)} 넣으면 보여요`; }
       case "job": return `${m.need.join("·")} 대상이에요`;
       case "school": return `${m.need.join("·")} 대상이에요${m.school ? "" : " (학력을 고르면 확인할 수 있어요)"}`;

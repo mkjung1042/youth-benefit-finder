@@ -178,3 +178,14 @@ test("원인 ① 글에서 읽은 대상(주거취약·고립은둔)은 해당 �
   assert.equal(text({}, { targets: ["주거취약"] }), "'고시원·쪽방 등 주거취약 청년'에 해당하면 받을 수 있어요");
   assert.equal(text({}, { targets: ["자립준비"] }), "'자립준비청년'에 해당하면 받을 수 있어요");
 });
+
+test("원인 ② 출생연도로 정한 나이는 이유도 출생연도로 써요", () => {
+  const text = (u, p) => M.missText(miss(u, p)[0]);
+  const P = { minAge: 18, maxAge: 17, birthNote: "2009년생 이후" };
+  assert.equal(ok({ age: 22 }, P), false);
+  assert.equal(text({ age: 22 }, P), "2009년생 이후 출생자 대상이에요");
+  const r = M.check({ ...USER, age: 30 }, { ...POLICY, minAge: 19, maxAge: 34, birthNote: "1992년생 이후" });
+  assert.equal(r.ok, true);
+  assert.ok(r.reasons.includes("1992년생 이후 출생자 대상"));
+  assert.ok(!r.reasons.some((x) => /만 \d+~\d+세/.test(x)));
+});

@@ -92,6 +92,48 @@ export function targetsFromText(text) {
   return out;
 }
 
+// ---------- 출생연도 → 나이 ----------
+// "'2009년생 이후부터", "1992.1.1. 이후 출생자", "1987. 1. 1. ~ 2007. 12. 31. 출생자", "2007.1.1. 이전 출생자"
+// 만 나이는 만든 날(today) 기준이에요. 자녀의 출생("… 이후 출생한 자녀")은 신청자 나이가 아니라서 빼요.
+function ageOn(y, m, d, today) {
+  const ty = +today.slice(0, 4), tmd = today.slice(4, 8);
+  return ty - y - (tmd < String(m).padStart(2, "0") + String(d).padStart(2, "0") ? 1 : 0);
+}
+function fullYear(y, today) {
+  if (y.length === 4) return +y;
+  const n = +y, cur = +today.slice(2, 4);
+  return n <= cur ? 2000 + n : 1900 + n;
+}
+const DATE = String.raw`(?:['‘’]?(\d{2}|\d{4}))\s*(?:[.년]\s*(\d{1,2})\s*[.월]\s*(\d{1,2})\s*[.일]?)?`;
+const NOT_APPLICANT = /^[^.。]{0,6}(자녀|아동|아이|영유아|신생아|영아|아기|자\s*녀)/;
+export function birthRange(text, today) {
+  const yes = (m, i) => !NOT_APPLICANT.test(text.slice(i)) && !/(자녀|아동|아이)\s*[(（]?\s*$/.test(text.slice(Math.max(0, m.index - 6), m.index));
+  const mk = (y, mo, d) => [fullYear(y, today), mo ? +mo : null, d ? +d : null];
+  // 기간: A ~ B 출생 / A~B년생
+  const range = new RegExp(`${DATE}\\s*(?:년생)?\\s*[~∼～\\-]\\s*${DATE}\\s*(?:사이\\s*)?(?:출생|년생|생(?![산활계명]))`, "g");
+  for (const m of text.matchAll(range)) {
+    if (!yes(m, m.index + m[0].length)) continue;
+    const [y1, m1, d1] = mk(m[1], m[2], m[3]), [y2, m2, d2] = mk(m[4], m[5], m[6]);
+    if (y1 < 1950 || y2 < y1) continue;
+    return { maxAge: ageOn(y1, m1 || 1, d1 || 1, today), minAge: ageOn(y2, m2 || 12, d2 || 31, today), note: `${y1}~${y2}년생` };
+  }
+  // 한쪽: A 이후·부터 출생 / A년생 이후·부터 / A 이전·까지 출생
+  const one = new RegExp(`${DATE}\\s*(년생|생)?\\s*(이후|부터|이전|까지)\\s*(?:부터\\s*)?(출생|생(?![산활계명])|지원|신청|가능)?`, "g");
+  for (const m of text.matchAll(one)) {
+    const byYearForm = Boolean(m[4]), born = m[6] === "출생" || m[6] === "생";
+    if (!byYearForm && !born) continue; // "2026년 이후 지원"처럼 출생 이야기가 아니면 건너뛰어요
+    if (!m[2] && !byYearForm) continue;  // "2009 이후 출생"처럼 월·일도 '년생'도 없으면 확실하지 않아요
+    if (!yes(m, m.index + m[0].length)) continue;
+    const [y, mo, d] = mk(m[1], m[2], m[3]);
+    if (y < 1950) continue;
+    const jan1 = !mo || (mo === 1 && d === 1);
+    if (m[5] === "이후" || m[5] === "부터") return { maxAge: ageOn(y, mo || 1, d || 1, today), note: jan1 ? `${y}년생 이후` : `${y}년 ${mo}월 ${d}일 이후` };
+    if (m[5] === "이전") { const t = new Date(Date.UTC(y, (mo || 1) - 1, (d || 1) - 1)); return { minAge: ageOn(t.getUTCFullYear(), t.getUTCMonth() + 1, t.getUTCDate(), today), note: `${y}년 ${mo || 1}월 ${d || 1}일 이전` }; }
+    return { minAge: ageOn(y, mo || 12, d || 31, today), note: `${y}년생까지` };
+  }
+  return null;
+}
+
 // today: 한국 날짜 YYYYMMDD. stats: { unknownCodes: Set, fixedByName: 0 } (선택)
 // 결과: { policy } 또는 신청이 끝나 뺄 정책이면 { drop: "closed" | "expired" }
 export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixedByName: 0 } } = {}) {
@@ -134,6 +176,15 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
   // 5) 본문에서 읽는 조건 (온통청년 코드에 없는 자주 쓰이는 조건)
   const support = tidy(p.plcySprtCn), expl = tidy(p.plcyExplnCn);
   const extra = tidy(p.addAplyQlfcCndCn), no = tidy(p.ptcpPrpTrgtCn);
+  // 참여 제한·추가 자격·본문의 출생연도("2009년생 이후부터")를 나이 조건에 반영해요
+  // 코드와 겹치는 쪽만 남기고, 실제로 좁혔을 때만 출생연도를 이유로 써요 (원문 오타로 넓어지지 않게)
+  let birth = birthRange(`${expl} ${support} ${extra} ${no}`, today);
+  if (birth) {
+    const before = [minAge, maxAge];
+    if (birth.maxAge != null) maxAge = Math.min(maxAge, birth.maxAge);
+    if (birth.minAge != null) minAge = Math.max(minAge, birth.minAge);
+    if (before[0] === minAge && before[1] === maxAge) birth = null;
+  }
   const text = `${name} ${support} ${extra}`;
   const lclsf = clean(p.lclsfNm), mclsf = clean(p.mclsfNm);
   const needsNoHouse = /무주택/.test(text);
@@ -180,6 +231,7 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
     id: p.plcyNo,
     name,
     minAge, maxAge,
+    ...(birth ? { birthNote: birth.note } : {}),
     nationwide,
     ...(nationwide ? {} : { zips }),
     regions: nationwide ? ["전국"] : sidos,
