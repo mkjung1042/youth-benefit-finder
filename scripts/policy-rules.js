@@ -177,6 +177,46 @@ export function birthRange(text, today) {
   return null;
 }
 
+// ---------- 개인이 신청할 수 없는 사업 ----------
+// 회사·사업장이 신청하는 지원("클린사업장 조성지원", "(대상) 관내 중소기업", "소상공인 … 융자")과
+// 시스템 구축·시설 건립처럼 신청할 곳이 없는 사업은 '개인 대상 아님'으로 숨겨요 (행사·정보 제공 정책과 같이).
+// 대상 칸("(대상) …", "지원대상 : …")이나 "○○기업 대상"에 회사만 있을 때만 그렇게 봐요.
+// 대상 칸에 사람(근로·재직 청년, 취업 희망자, 예비창업자, 대표자, 도민 …)이 함께 있으면 개인 대상이에요.
+const BIZ = "(?:청년\\s*)?(?:중소|소규모|창업|벤처)?\\s*(?:기업|사업장|업체|소상공인|사업주|법인|개사)";
+const PERSON = /재직|근무|근로|종사|취업|직원|구직|희망자|[예에]정자|졸업|학생|도민|시민|군민|구민|주민|개인|대표자|창업자|청년(?!\s*(창업\s*)?(기업|소상공인|사업|업체))/;
+// 대상 칸: "(대상)", "[지원대상]", "대상 :", "신청자격:" 뒤로 다음 항목(ㅇ ○ - ※ (…))까지
+const TARGET_LABEL = /(?:[(\[【<]\s*(?:사업|지원)?\s*대상\s*[)\]】>]|(?:사업|지원)?\s*대상\s*[:：]|신청\s*자격\s*[:：])/g;
+const CLAUSE_END = /\s(?:ㅇ|○|●|◦|❍|ㅁ|□|■|▶|-|\d\.|※)\s?|\s?[(\[](?:주요\s*)?(?:내용|지원|사업|목적|기간|방법|규모|추진|전달|선정|신청|문의|금액|예산|운영)|[.。](?=\s|$)|$/; // "기업.기관"의 점은 끝이 아니에요
+const BIZ_RE = new RegExp(BIZ);
+const PERSON_TARGET = /(청년(?!\s*(창업\s*)?(기업|소상공인|사업|업체))|희망자|[예에]정자|창업자|개인|구직자|근로자|학생|도민|시민)[^.。]{0,12}?(을|를)?\s*대상/;
+const BIZ_POSTFIX = new RegExp(`(${BIZ})\\s*(?:을|를)?\\s*대상`, "g");
+const BIZ_LOAN = new RegExp(`(${BIZ})[^.。]{0,14}?(융자|대출\\s*지원|보증\\s*지원)`, "g");
+const NO_APPLY = /(시스템|플랫폼|전산|DB|데이터베이스)\s*(구축|고도화|개발|개편)|(건립|건축|신축)(\s*사업)?\s*$/;
+export function notForPerson(name, text) {
+  if (NO_APPLY.test(name)) return true;
+  if (/사업장/.test(name) && !/청년\s*(창업|근로|노동)/.test(name)) return true;
+  // 대상 칸마다: 회사만 있으면 회사 대상, 사람이 있으면 개인 대상
+  let biz = false, person = false;
+  for (const m of text.matchAll(TARGET_LABEL)) {
+    const rest = text.slice(m.index + m[0].length, m.index + m[0].length + 80);
+    const end = rest.search(CLAUSE_END);
+    const clause = end < 1 ? rest : rest.slice(0, end);
+    if (PERSON.test(clause)) person = true;
+    else if (BIZ_RE.test(clause)) biz = true;
+  }
+  if (person) return false;
+  if (biz) return true;
+  // 대상 칸이 없을 때: 사람이 대상이라고 적혀 있으면 개인 대상, 아니면 "청년 창업기업 대상 …", "소상공인 … 융자"
+  if (PERSON_TARGET.test(text) || !/기업|소상공인|사업장|업체|창업|자영업/.test(name)) return false;
+  for (const re of [BIZ_POSTFIX, BIZ_LOAN]) {
+    for (const m of text.matchAll(re)) {
+      const before = text.slice(Math.max(0, m.index - 12), m.index);
+      if (!/(재직|근무|근로)\s*$/.test(before) && !PERSON.test(m[0].replace(m[1], ""))) return true;
+    }
+  }
+  return false;
+}
+
 // today: 한국 날짜 YYYYMMDD. stats: { unknownCodes: Set, fixedByName: 0, fixedByText: 0 } (선택)
 // 결과: { policy } 또는 신청이 끝나 뺄 정책이면 { drop: "closed" | "expired" }
 export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixedByName: 0, fixedByText: 0 } } = {}) {
@@ -287,7 +327,7 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
     jobs, schools, sbiz, marriage,
     rent, needsNoHouse, needsLiveApart,
     targets: targets.length ? targets : null,
-    personal: !NOT_PERSONAL.has(p.plcyPvsnMthdCd) && category !== "참여",
+    personal: !NOT_PERSONAL.has(p.plcyPvsnMthdCd) && category !== "참여" && !notForPerson(name, `${expl} ${support} ${extra}`),
     benefit: cut(support || expl, 140),
     deadline,
     applyStart: startD,

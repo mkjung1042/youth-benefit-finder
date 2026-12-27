@@ -108,3 +108,39 @@ test("원인 ③ 전국 정책이거나 지역을 하나로 정할 수 없으면
   assert.equal(build({ plcySprtCn: "서울시 거주 또는 부산시 거주 청년" }).nationwide, true);
   assert.equal(build({ plcySprtCn: "거주지 무관, 의성군 거주 청년 우선" }).nationwide, true);
 });
+
+test("원인 ④ 회사·사업장이 신청하는 지원은 개인 대상이 아니에요", () => {
+  assert.equal(build({ plcyNm: "클린사업장 조성지원 사업", plcySprtCn: "중소사업장의 유해·위험요인 개선에 필요한 비용의 일부 지원" }).personal, false);
+  assert.equal(build({ plcyNm: "청년기업 융자지원사업", plcySprtCn: "ㅇ (대상)의성군에 거주중인 청년기업(소상공인, 중소기업) ㅇ (주요내용)소상공인5천만원, 중소기업 1억원 한도 융자지원" }).personal, false);
+  assert.equal(build({ plcySprtCn: "(지원대상) 관내 중소기업 (지원내용) 청년 신규 채용 시 인건비 월 200만원 지원" }).personal, false);
+  assert.equal(build({ addAplyQlfcCndCn: "대상: 도내 소재 사업장 및 법인" }).personal, false);
+  assert.equal(build({ plcyNm: "청년창업특례보증 지원", plcySprtCn: "광주광역시 소재 청년 창업기업 대상 특례보증 지원" }).personal, false);
+  assert.equal(build({ plcySprtCn: "ㅇ (대상)4차산업분야 완주군 청년 기업 ㅇ (주요내용) 사업화 지원" }).personal, false);
+});
+
+test("원인 ④ 개인이 신청할 수 있으면 회사 이야기가 나와도 개인 대상이에요", () => {
+  assert.equal(build({ plcySprtCn: "중소기업 재직 청년에게 교통비 월 5만원 지원" }).personal, true);
+  assert.equal(build({ plcySprtCn: "(대상) 중소기업에 재직 중인 청년 근로자" }).personal, true);
+  assert.equal(build({ plcySprtCn: "(대상) 예비창업자 및 창업 3년 이내 청년기업 대표자" }).personal, true);
+  assert.equal(build({ plcySprtCn: "청년 창업자에게 사업장 임차료 지원" }).personal, true);
+  // "청년을 대상으로 기업과 함께 …"는 기업이 대상이 아니에요
+  assert.equal(build({ plcySprtCn: "도내 청년을 대상으로 기업 맞춤형 교육훈련 제공" }).personal, true);
+  // 대상 칸에 사람이 함께 있으면 개인 대상
+  assert.equal(build({ plcySprtCn: "1. 대상 : 18~45세 이하 전남 거주 중소기업 및 사회적경제기업 근로 청년" }).personal, true);
+  assert.equal(build({ plcySprtCn: "ㅇ (대상) 도내 원전 관련 기업.기관 취업 희망자 ㅇ (주요내용) 교육" }).personal, true);
+  assert.equal(build({ plcySprtCn: "ㅇ (대상)1인 창조기업 및 창업에정자 ㅇ (주요내용) 공간 지원" }).personal, true);
+  assert.equal(build({ plcySprtCn: "ㅇ (대상) 지역중소벤처기업, (예비)창업자, 포항시민 등 ㅇ (주요내용) 창업 지원" }).personal, true);
+  // 대상 칸이 없어도 사람이 대상이라고 적혀 있으면 개인 대상
+  assert.equal(build({ plcySprtCn: "청년 취업희망자 및 식품외식기업 대상으로 인턴 연수비 지원" }).personal, true);
+  // 대상 칸 없이 회사 지원과 청년 지원이 섞인 사업은, 이름이 회사·창업 사업일 때만 회사 대상으로 봐요
+  assert.equal(build({ plcyNm: "청년 엔지니어 육성 사업", plcySprtCn: "- 인턴십 참여 기업 대상 청년 인턴 인건비 일부 지원 - 근속 시 고용정주수당 지급" }).personal, true);
+});
+
+test("원인 ④ 시스템 구축·시설 건립처럼 신청할 수 없는 사업은 숨기는 정책과 같이", () => {
+  assert.equal(build({ plcyNm: "공공임대 대기자통합시스템 구축" }).personal, false);
+  assert.equal(build({ plcyNm: "청년 일자리 플랫폼 고도화" }).personal, false);
+  assert.equal(build({ plcyNm: "청년복합문화센터 건립" }).personal, false);
+  // 입주자·참여자를 모집하는 시설 운영은 신청할 수 있어요
+  assert.equal(build({ plcyNm: "청년쉐어하우스 조성 및 운영" }).personal, true);
+  assert.equal(build({ plcyNm: "청년 일자리 플랫폼 운영" }).personal, true);
+});
