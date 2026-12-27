@@ -1,6 +1,7 @@
 // 온통청년 원본 정책 한 건 → 화면용 정책 한 건으로 바꾸는 규칙 (build-policies.js와 테스트가 함께 써요)
 // 온통청년이 주는 자격 항목(지역·나이·소득·취업·학력·혼인·특화 대상)과 본문에서 읽는 조건을 화면에서 바로 비교할 수 있게 바꿔요.
 import { SIGUNGU, OLD_CODES, WHOLE_SIDO } from "./regions.js";
+import { checkTargetOf } from "./target-check.js";
 
 // ---------- 온통청년 코드 (청년정책 통합검색 화면의 항목 순서와 같아요) ----------
 const ANY = { job: "0013010", school: "0049010", marriage: "0055003", sbiz: "0014010" };
@@ -188,6 +189,8 @@ const PERSON = /재직|근무|근로|종사|취업|직원|구직|희망자|[예�
 const TARGET_LABEL = /(?:[(\[【<]\s*(?:사업|지원)?\s*대상\s*[)\]】>]|(?:사업|지원)?\s*대상\s*[:：]|신청\s*자격\s*[:：])/g;
 const CLAUSE_END = /\s(?:ㅇ|○|●|◦|❍|ㅁ|□|■|▶|-|\d\.|※)\s?|\s?[(\[](?:주요\s*)?(?:내용|지원|사업|목적|기간|방법|규모|추진|전달|선정|신청|문의|금액|예산|운영)|[.。](?=\s|$)|$/; // "기업.기관"의 점은 끝이 아니에요
 const BIZ_RE = new RegExp(BIZ);
+const ORG_RECIPIENT = /(사업주|대학부설연구소|연구소|대학|학교|기관)(?:을|를|에|에게|의)\s*[^.。]{0,25}?(지원|인프라|구축)|운영비\s*지원/;
+const PERSON_BENEFIT = /(청년|국민|도민|시민|군민|주민|학생|구직자|근로자|노동자|참여자|수강생|교육생)(들|층)?\s*(에게|을\s*대상|를\s*대상|이\s*신청|이\s*참여)/;
 const PERSON_TARGET = /(청년(?!\s*(창업\s*)?(기업|소상공인|사업|업체))|희망자|[예에]정자|창업자|개인|구직자|근로자|학생|도민|시민)[^.。]{0,12}?(을|를)?\s*대상/;
 const BIZ_POSTFIX = new RegExp(`(${BIZ})\\s*(?:을|를)?\\s*대상`, "g");
 const BIZ_LOAN = new RegExp(`(${BIZ})[^.。]{0,14}?(융자|대출\\s*지원|보증\\s*지원)`, "g");
@@ -202,10 +205,13 @@ export function notForPerson(name, text) {
     const end = rest.search(CLAUSE_END);
     const clause = end < 1 ? rest : rest.slice(0, end);
     if (PERSON.test(clause)) person = true;
-    else if (BIZ_RE.test(clause)) biz = true;
+    else if (BIZ_RE.test(clause) || /대학|연구소|기관|학교|지자체/.test(clause)) biz = true;
   }
   if (person) return false;
   if (biz) return true;
+  // 사업주·대학·연구소·기관에 주는 지원 ("유연근무를 허용한 사업주를 지원", "대학부설연구소의 인프라 지원", "운영비 지원")
+  // 청년·국민에게 주거나 청년을 대상으로 하면 기관을 거쳐도 개인 대상이에요
+  if (!PERSON_BENEFIT.test(text) && ORG_RECIPIENT.test(text)) return true;
   // 대상 칸이 없을 때: 사람이 대상이라고 적혀 있으면 개인 대상, 아니면 "청년 창업기업 대상 …", "소상공인 … 융자"
   if (PERSON_TARGET.test(text) || !/기업|소상공인|사업장|업체|창업|자영업/.test(name)) return false;
   for (const re of [BIZ_POSTFIX, BIZ_LOAN]) {
@@ -347,6 +353,12 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
   const detailUrl = `https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/${p.plcyNo}`;
   const url = [clean(p.aplyUrlAddr), clean(p.refUrlAddr1)].find((u) => /^https?:\/\//.test(u)) || detailUrl;
   const docs = tidy(p.sbmsnDcmntCn), how = tidy(p.plcyAplyMthdCn);
+  // 재학생 참여 제한 ("재학생의 참여 제한(졸업예정자는 가능)", "청년(비재학생) 대상")
+  const noStudents = /(재학생|휴학생|재학\s*중인?\s*(자|청년)?)[^.。]{0,10}?(참여\s*)?(제한|불가|제외)/.test(no) || /비\s*재학생|재학생\s*제외/.test(`${expl} ${support} ${extra}`);
+  // 원문 대상 문장이 입력한 조건으로 확인되지 않으면 그 문장을 남겨요 → 화면에서 '확인이 필요한 혜택'
+  const checkTarget = checkTargetOf({ expl, support, extra, how }, {
+    jobs, schools, sbiz, marriage, targets: targets.length ? targets : null, rent, needsNoHouse, needsLiveApart, maxIncome, medianPct, noStudents
+  });
 
   return { policy: {
     id: p.plcyNo,
@@ -362,6 +374,8 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
     jobs, schools, sbiz, marriage,
     rent, needsNoHouse, needsLiveApart,
     targets: targets.length ? targets : null,
+    ...(noStudents ? { noStudents } : {}),
+    ...(checkTarget ? { checkTarget } : {}),
     personal: !NOT_PERSONAL.has(p.plcyPvsnMthdCd) && category !== "참여" && !notForPerson(name, `${expl} ${support} ${extra}`),
     benefit: cut(support || expl, 140),
     deadline,

@@ -196,3 +196,22 @@ test("원인 ⑥ 나이 코드가 원문과 어긋나는 정책은 이유에서 
   assert.ok(!r.reasons.some((x) => /세/.test(x)), r.reasons.join());
   assert.ok(r.warns.includes("나이 기준은 공고에서 확인 필요"));
 });
+
+test("3단계: 맞음 / 확인 필요 / 안 맞음", () => {
+  const P = (id, extra) => ({ ...POLICY, id, ...extra });
+  const r = M.findMatches(USER, [P("a", {}), P("b", { checkTarget: "미취업 청년" }), P("c", { maxAge: 20 })]);
+  assert.deepEqual(r.list.map((x) => x.p.id), ["a"]);
+  assert.deepEqual(r.toCheck.map((x) => x.p.id), ["b"]);
+  assert.equal(M.check(USER, P("b", { checkTarget: "미취업 청년" })).level, "check");
+  assert.equal(M.check(USER, P("a", {})).level, "ok");
+  assert.equal(M.check(USER, P("c", { maxAge: 20 })).level, "no");
+  assert.equal(M.checkText("미취업 청년"), "대상: 미취업 청년 — 해당하면 신청할 수 있어요");
+});
+
+test("3단계: 재학생 참여 제한이면 학생은 안 맞음 (졸업예정자는 괜찮아요)", () => {
+  const p = { noStudents: true };
+  assert.equal(ok({ job: "학생", school: "대학 재학" }, p), false);
+  assert.equal(ok({ job: "구직", school: "대학 졸업예정" }, p), true);
+  assert.equal(ok({ job: "재직", school: "대학 졸업" }, p), true);
+  assert.equal(M.missText(miss({ job: "학생", school: "대학 재학" }, p)[0]), "재학생은 참여할 수 없어요");
+});

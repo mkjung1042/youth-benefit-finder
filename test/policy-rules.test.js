@@ -183,3 +183,72 @@ test("keepClosed: 마감된 정책도 만들 수 있어요 (정확도 표본 다
   assert.deepEqual(buildPolicy(closed, { today: "20261227" }), { drop: "expired" });
   assert.equal(buildPolicy(closed, { today: "20261227", keepClosed: true }).policy.id, "T1");
 });
+
+// ---------- 3단계 판단: 원문 대상이 입력한 조건으로 확인되는지 ----------
+test("3단계: 원문 대상 문장이 입력한 조건으로 확인되지 않으면 checkTarget에 그 문장을 남겨요", () => {
+  assert.equal(build({ plcyAplyMthdCn: "참여기관 모집·선정 후 미취업 청년이 면접정장 무료대여 서비스 신청" }).checkTarget, "미취업 청년");
+  assert.equal(build({ plcySprtCn: "○정신건강 위험군에게 심리상담 서비스 바우처를 제공함" }).checkTarget, "정신건강 위험군");
+  assert.equal(build({ plcySprtCn: "전국 응급의료기관에 자살시도로 내원한 자에게 치료비 지원" }).checkTarget, "자살시도로 내원한 자");
+  assert.equal(build({ addAplyQlfcCndCn: "3개 대학(청암대, 동신대, 세한대) 문의 3개 대학 재학생 중 금연희망 청년" }).checkTarget, "3개 대학(청암대, 동신대, 세한대) 문의 3개 대학 재학생 중 금연희망 청년");
+  assert.equal(build({ plcySprtCn: "ㅇ (대상) 도내 청소년 및 대학생 ㅇ (내용) 교육" }).checkTarget, "도내 청소년 및 대학생");
+  // 각주(*)에서 끊어요
+  assert.equal(build({ plcySprtCn: "(대상) 사회 진입을 위한 자금이 필요한 미취업 또는 취업초기 청년* * (개인신용평점 하위 20%)" }).checkTarget, "사회 진입을 위한 자금이 필요한 미취업 또는 취업초기 청년");
+  assert.equal(build({ plcySprtCn: "입주 청년 크리에이터에게는 촬영 스튜디오를 저렴하게 제공" }).checkTarget, "입주 청년 크리에이터");
+  // '이용자가 … 신청'처럼 절차 설명의 이용자는 대상 문장이 아니에요
+  assert.equal(build({ plcyExplnCn: "정서적 어려움이 있는 국민에게 상담 제공", plcyAplyMthdCn: "이용자가 직접 제공기관을 선택하여 서비스 신청" }).checkTarget, "정서적 어려움이 있는 국민");
+  // 꾸미는 말이 앞 목적어와 함께여야 뜻이 통해요
+  assert.equal(build({ plcySprtCn: "주거급여를 받는 부부에게 이사비 지원" }).checkTarget, "주거급여를 받는 부부");
+});
+
+test("3단계: 일반 대상(청년·나이·도민·누구나·관심 있는/희망하는 청년)과 지역은 확인된 것으로 봐요", () => {
+  for (const t of [
+    "▪️ 대상: 주거정책에 관심있는 청년 ▪️ 내용: 강의",
+    "ㅇ (대상)19~45세 청년 ㅇ (주요내용) 프로그램",
+    "도민 문화 향유를 위해 1인당 6만원 쿠폰",
+    "청년들에게 낮은 이자로 월세 대출 지원",
+    "(대상) 서울시에 거주하는 만 19세 이상 39세 이하 청년",
+    "첨단산업 분야 취·창업을 희망하는 청년(만19세 ~ 34세 이하 청년)",
+    "(지원대상) 관내 거주 청년 누구나",
+    "선정된 청년에게 월 50만원 지급",
+    // 대상 중 하나가 '청년'·'도민'이면 누구나 (나머지는 함께 적힌 대상일 뿐)
+    "(대상) 도내 무주택 신혼부부 및 청년",
+    "(대상) SW중심대학 재학생 및 도민",
+    // 누구나·가능이 적힌 괄호는 덧붙임
+    "(지원대상) - (연령 기준) 19세~39세(공연관람, 프로그램 참여는 누구나 참여 가능) - (소득 기준) 해당없음",
+    // 지역이 붙은 말, 스스로 고르는 대상
+    "(대상) 경기도민 대학생 및 경기도내 청년",
+    "(대상) 귀농귀촌 희망자",
+    "(대상) 청년과 취·창업 준비생",
+    // 주어("상담사가")는 대상이 아니에요
+    "상담 신청 후 상담사가 청년에게 유선으로 연락",
+    "중남미 지역기구에 우리 청년들을 파견",
+    // 따옴표·괄호에 잘린 조각은 읽지 않아요
+    "ㅇ ‘청년 모두를 위한 재무상담’을 받은 청년에게는 우대금리 제공"
+  ]) assert.equal(build({ plcySprtCn: t }).checkTarget, undefined, t);
+});
+
+test("3단계: 앱이 실제로 거르는 조건이면 확인된 것으로 봐요 (코드가 있을 때만)", () => {
+  // 취업 상태 코드가 '미취업'이면 미취업 청년은 확인됨
+  assert.equal(build({ jobCd: "0013003", plcySprtCn: "(대상) 미취업 청년" }).checkTarget, undefined);
+  // 코드가 '제한 없음'이면 확인 안 됨
+  assert.equal(build({ plcySprtCn: "(대상) 미취업 청년" }).checkTarget, "미취업 청년");
+  // 무주택·월세는 본문 규칙이 잡아요
+  assert.equal(build({ lclsfNm: "주거", plcySprtCn: "(대상) 월세로 거주하는 무주택 청년" }).checkTarget, undefined);
+  // 글에서 읽은 대상(고립은둔)도 확인됨
+  assert.equal(build({ plcySprtCn: "(사업대상) 고립은둔 청년 (지원내용) SNS 상담" }).checkTarget, undefined);
+});
+
+test("3단계: 참여 제한의 '재학생 참여 제한'은 noStudents", () => {
+  assert.equal(build({ ptcpPrpTrgtCn: "◦(구직청년 프로그램) 재학생의 참여 제한(졸업예정자는 가능)" }).noStudents, true);
+  assert.equal(build({ plcyExplnCn: "청년(비재학생) 대상으로 단기 집중교육" }).noStudents, true);
+  assert.equal(build({ plcyExplnCn: "청년(비재학생) 대상으로 단기 집중교육" }).checkTarget, undefined);
+  assert.equal(build({ ptcpPrpTrgtCn: "타 사업 참여자는 참여 제한" }).noStudents, undefined);
+});
+
+test("회사·기관 대상 확장: 사업주, 대학·연구소·기관에 주는 지원은 개인 대상 아님", () => {
+  assert.equal(build({ plcyExplnCn: "소속 근로자의 필요에 따라 유연근무 사용을 허용한 사업주를 지원" }).personal, false);
+  assert.equal(build({ plcyExplnCn: "이공분야 대학부설연구소의 인프라 지원을 통해 대학의 연구거점을 구축" }).personal, false);
+  assert.equal(build({ plcyExplnCn: "대학의 취업지원 기능을 통합하여 역량 강화", plcySprtCn: "프로그램 운영비 지원" }).personal, false);
+  // 기관을 통해 청년에게 주는 지원은 개인 대상
+  assert.equal(build({ plcySprtCn: "대학의 교육 체계와 교내 기반 시설(인프라)을 활용하여 청년들에게 재도약 기회를 제공" }).personal, true);
+});
