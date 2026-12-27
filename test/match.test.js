@@ -92,3 +92,15 @@ test("사는 집을 비워 두면 주거 조건으로 거르지 않고 '확인 �
   assert.equal(M.check({ ...USER, housing: "" }, legacy).ok, true);
   assert.equal(M.check({ ...USER, housing: "자가" }, legacy).ok, false);
 });
+
+test("마감 빠른 순: 날짜가 있는 정책을 가까운 순으로, 상시·공고 확인은 뒤로 (같으면 잘 맞는 순 유지)", () => {
+  const list = [
+    { id: "a", deadline: "상시" },
+    { id: "b", deadline: "2027-03-01" },
+    { id: "c", deadline: "2026-12-31" },
+    { id: "d", deadline: "공고 확인" },
+    { id: "e", deadline: "2026-12-31" }
+  ];
+  assert.deepEqual(M.sortByDeadline(list).map((p) => p.id), ["c", "e", "b", "a", "d"]);
+  assert.deepEqual(list.map((p) => p.id), ["a", "b", "c", "d", "e"]); // 원래 목록은 그대로
+});

@@ -21,6 +21,14 @@
   let dataLabel = ""; // 결과 위에 보여줄 데이터 출처·기준일
   let browseField = null; // 분야 타일로 둘러보는 중이면 그 분야 (조건 없이 그 분야 정책 전체)
   const FIELD_NAMES = { "주거": "주거비", "취업": "취업·일자리", "창업": "창업", "교육": "교육·자기계발", "금융": "금융·생활비", "건강": "건강·마음", "문화": "문화·여가" };
+  // 결과 화면의 분야 탭·배지: 첫 화면 분야 타일과 같은 아이콘
+  const FIELD_ICONS = { "주거": "i-home", "취업": "i-briefcase", "창업": "i-rocket", "교육": "i-book", "금융": "i-wallet", "건강": "i-heart", "문화": "i-palette", "참여": "i-users", "기타": "i-sliders" };
+  const FIELD_ORDER = ["주거", "취업", "창업", "교육", "금융", "건강", "문화", "참여", "기타"];
+  const LEGACY_FIELD = { "주택": "주거", "취업·교육": "취업", "지원금": "금융", "자산형성": "금융" }; // 예시 데이터(15건)용
+  const fieldOf = (p) => p.interest || LEGACY_FIELD[categoryOf(p).name] || "기타";
+  const fieldLabel = (k) => FIELD_NAMES[k] || { "참여": "참여·행사" }[k] || k;
+  const icon = (id) => `<svg class="ic" aria-hidden="true"><use href="#${id}"/></svg>`;
+  let currentSort = "fit"; // fit: 잘 맞는 순(매칭 점수) · deadline: 마감 빠른 순
 
   const $ = (id) => document.getElementById(id);
 
@@ -34,11 +42,71 @@
   const nameOf = (p) => (window.YbfAmount ? window.YbfAmount.cleanName(p.name) : String(p.name ?? ""));
 
   function toast(msg) {
+    hideSnackbar();
     const t = $("toast");
     t.textContent = msg;
     t.classList.add("show");
+    setNote(t);
     clearTimeout(t._timer);
-    t._timer = setTimeout(() => t.classList.remove("show"), 2000);
+    t._timer = setTimeout(() => { t.classList.remove("show"); setNote(null); }, 2000);
+  }
+  // 토스트·스낵바가 떠 있는 동안, 모바일의 [조건 바꾸기]·맨 위로 버튼을 알림 높이만큼 올려요 (CSS)
+  function setNote(el) {
+    document.body.classList.toggle("has-note", Boolean(el));
+    if (el) document.body.style.setProperty("--note-h", el.offsetHeight + "px");
+  }
+
+  // 스낵바: 되돌릴 수 있는 알림 (5초). 마우스를 올리거나 버튼에 포커스가 있으면 시간이 멈춰요
+  let snackTimer = 0, snackLeft = 0, snackStart = 0, snackAction = null;
+  function snackbar(msg, actionLabel, onAction) {
+    $("toast").classList.remove("show");
+    clearTimeout($("toast")._timer);
+    clearTimeout(snackTimer);
+    snackAction = onAction;
+    $("snackbar").innerHTML = `<div class="snack"><span class="snack-text">${esc(msg)}</span><button type="button" class="snack-btn">${esc(actionLabel)}</button></div>`;
+    setNote($("snackbar").querySelector(".snack"));
+    runSnackTimer(5000);
+  }
+  function runSnackTimer(ms) {
+    clearTimeout(snackTimer);
+    snackLeft = ms; snackStart = Date.now();
+    snackTimer = setTimeout(hideSnackbar, ms);
+  }
+  function hideSnackbar() {
+    clearTimeout(snackTimer);
+    snackAction = null;
+    const box = $("snackbar").querySelector(".snack:not(.out)");
+    if (!box) return;
+    box.classList.add("out");
+    setNote(null);
+    setTimeout(() => box.remove(), reduceMotion() ? 0 : 200);
+  }
+  $("snackbar").addEventListener("click", (e) => {
+    if (!e.target.closest(".snack-btn")) return;
+    const fn = snackAction;
+    hideSnackbar();
+    if (fn) fn();
+  });
+  const pauseSnack = () => { if (!snackAction) return; clearTimeout(snackTimer); snackLeft = Math.max(0, snackLeft - (Date.now() - snackStart)); };
+  const resumeSnack = () => { if (snackAction) runSnackTimer(Math.max(snackLeft, 2000)); };
+  $("snackbar").addEventListener("pointerenter", pauseSnack);
+  $("snackbar").addEventListener("pointerleave", resumeSnack);
+  $("snackbar").addEventListener("focusin", pauseSnack);
+  $("snackbar").addEventListener("focusout", resumeSnack);
+
+  // 툴팁 단추(ⓘ): 마우스·키보드·터치 모두 열려요
+  const TIPS = {
+    check: "입력하지 않은 조건이거나, 공고문만으로는 맞는지 판단하기 어려운 조건이에요. 신청 페이지에서 직접 확인해 주세요.",
+    median: "우리나라 가구를 소득 순으로 줄 세웠을 때 한가운데 가구의 소득이에요. 정책은 '중위소득 ○% 이하'처럼 이 금액을 기준으로 소득 조건을 정해요. 가구원 수마다 금액이 달라요.",
+    participate: "행사 참가, 위원·서포터즈 모집처럼 돈이나 서비스를 받기보다 활동에 참여하는 정책이에요. 처음엔 숨겨 두고, 원하면 함께 볼 수 있어요."
+  };
+  const tipBtn = (key, word) => `<button type="button" class="tip-btn" data-tip="${key}" aria-label="${esc(word)} 설명" aria-expanded="false">${icon("i-info")}</button>`;
+  // 문장 속 낱말 바로 뒤에 ⓘ를 붙여요 (낱말과 ⓘ는 줄이 갈리지 않게)
+  function withTip(text, word, key) {
+    const i = String(text).indexOf(word);
+    if (i < 0) return esc(text);
+    const j = i + word.length;
+    return `${esc(text.slice(0, i))}<span class="nobr">${esc(word)}${tipBtn(key, word)}</span>${esc(text.slice(j))}`;
   }
 
   function deadlineBadge(deadline) {
@@ -157,7 +225,7 @@
     if (u.region) { $("region").value = u.region; fillSigungu(u.region, u.sigungu || ""); }
     if (u.employment) $("employment").value = u.employment;
     if ("housing" in u) $("housing").value = u.housing || "";
-    if (u.hhSize) $("hh-size").value = String(Math.min(u.hhSize, 6));
+    if (u.hhSize) setHhSize(u.hhSize);
     if ("hhIncome" in u) $("hh-income").value = u.hhIncome ?? "";
     if ("school" in u) $("school").value = u.school || "";
     if ("marriage" in u) $("marriage").value = u.marriage || "";
@@ -171,6 +239,7 @@
 
   const PAGE_SIZE = 24;
   let shownCount = PAGE_SIZE;
+  let staggerNext = false; // 새 결과가 처음 나타날 때만 카드가 순서대로 떠올라요
   const reasonCache = new Map();
 
   function regionLabel(p) {
@@ -192,15 +261,15 @@
     // AI가 꺼져 있으면 설명을 기다릴 필요가 없어서, 로딩 없이 바로 보여줘요
     if (!browseField && !aiEnabled() && !reasonCache.has(p.id)) reasonCache.set(p.id, fallbackReason(p));
     const reason = reasonCache.get(p.id);
-    const fit = info.reasons.slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("");
-    const warn = info.warns.slice(0, 2).map((w) => `<li>${esc(w)}</li>`).join("");
+    const fit = info.reasons.slice(0, 4).map((r) => `<li>${withTip(r, "중위소득", "median")}</li>`).join("");
+    const warn = info.warns.slice(0, 2).map((w) => `<li>${withTip(w, "확인 필요", "check")}</li>`).join("");
+    const field = fieldOf(p);
+    const detail = p.detailUrl && p.detailUrl !== p.url ? p.detailUrl : "";
     return `
       <article class="card" data-id="${esc(p.id)}">
-        <div class="card-top">
-          <div class="badges"><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span>${deadlineBadge(p.deadline)}</div>
-          <h3>${esc(nameOf(p))}</h3>
-          ${meta ? `<p class="card-meta">${esc(meta)}</p>` : ""}
-        </div>
+        <div class="card-badges">${deadlineBadge(p.deadline)}<span class="cat">${icon(FIELD_ICONS[field] || "i-sliders")}${esc(fieldLabel(field))}</span></div>
+        <h3>${esc(nameOf(p))}</h3>
+        ${meta ? `<p class="card-meta">${esc(meta)}</p>` : ""}
         ${amount ? `<p class="amount">${esc(amount)}</p>` : ""}
         ${rest ? `<p class="benefit">${esc(rest)}</p>` : ""}
         ${browseField ? "" : `<div class="why">
@@ -209,18 +278,19 @@
           ${reason === "" ? "" : `<div class="why-text${reason ? "" : " loading"}">${reason ? esc(reason) : "AI가 분석 중..."}</div>`}
           ${warn ? `<ul class="warn">${warn}</ul>` : ""}
         </div>`}
-        <div class="actions">
-          <a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
+        <div class="card-actions">
+          <a class="apply-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지${icon("i-arrow")}</a>
           ${saveButton(p.id)}
         </div>
-        <div class="card-foot">
-          ${p.detailUrl && p.detailUrl !== p.url ? `<a class="detail-link" href="${esc(p.detailUrl)}" target="_blank" rel="noopener">온통청년 상세 →</a>` : "<span></span>"}
-          <button type="button" class="ask-open">💬 ${aiEnabled() ? "AI에게 " : ""}물어보기</button>
+        <div class="card-links">
+          ${detail ? `<a class="text-link" href="${esc(detail)}" target="_blank" rel="noopener">자세히<span class="sr-only"> (온통청년 상세, 새 창)</span></a>` : ""}
+          <button type="button" class="text-link ask-open">${aiEnabled() ? "AI에게 " : ""}물어보기</button>
         </div>
       </article>`;
   }
   function filteredMatches() {
-    return currentFilter === "전체" ? currentMatches : currentMatches.filter((p) => categoryOf(p).name === currentFilter);
+    const sorted = currentSort === "deadline" ? window.YbfMatch.sortByDeadline(currentMatches) : currentMatches;
+    return currentFilter === "전체" ? sorted : sorted.filter((p) => fieldOf(p) === currentFilter);
   }
   // ---------- 결과 요약: "도윤님에게 맞는 혜택 39개" (직접 입력이면 "나에게") ----------
   const reduceMotion = () => window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -230,9 +300,62 @@
     const who = persona ? `${esc(persona.name)}님에게` : "나에게";
     return `<div class="summary-row"><div>
         <p class="summary-title">${who} <span class="nobr">맞는 혜택 <span class="count-num" aria-hidden="true">${n.toLocaleString()}</span><span class="sr-only">${n.toLocaleString()}</span>개</span></p>
-        <p class="summary-sub">전체 ${policies.length.toLocaleString()}개 중 자격이 맞는 정책만 보여줘요${hiddenCount ? ` · <span class="nobr">참여형 정책 ${hiddenCount.toLocaleString()}개는 숨김 <button type="button" class="text-btn" id="show-hidden">보기</button></span>` : ""}</p>
+        <p class="summary-sub">전체 ${policies.length.toLocaleString()}개 중 자격이 맞는 정책만 보여줘요${hiddenCount ? ` · <span class="nobr">참여형 정책${tipBtn("participate", "참여형 정책")} ${hiddenCount.toLocaleString()}개는 숨김 <button type="button" class="text-btn" id="show-hidden">보기</button></span>` : ""}</p>
         <p class="summary-source">${dataLabel ? esc(dataLabel) + " · " : ""}자격은 참고용이에요. 세부 요건은 신청 페이지에서 꼭 확인해 주세요.</p></div>
-      <button type="button" class="share-btn" id="share-btn">🔗 결과 공유</button></div>`;
+      <button type="button" class="share-btn" id="share-btn">${icon("i-link")}결과 공유</button></div>
+      ${condSummaryHtml()}`;
+  }
+  // 내 조건 요약: 입력한 것만 칩으로 (예: 29세 · 부산 해운대구 · 직장인 · 월세)
+  function condChips(u) {
+    if (!u) return [];
+    const opt = (id, v) => { const o = [...$(id).options].find((x) => x.value === v); return o ? o.textContent : v; };
+    const out = [];
+    if (u.age !== null && u.age !== undefined) out.push([`${u.age}세`]);
+    if (u.region) out.push([u.region + (u.sigungu ? " " + window.YbfMatch.sigunguName(u.sigungu) : "")]);
+    if (u.employment) out.push([opt("employment", u.employment).replace(/\s*\(.*\)$/, "")]);
+    if (u.housing) out.push([opt("housing", u.housing)]);
+    if (u.income !== null && u.income !== undefined) out.push([`연소득 ${u.income.toLocaleString()}만 원`]);
+    if (u.hhSize > 1) out.push([`가구 ${u.hhSize >= 6 ? "6명 이상" : u.hhSize + "명"}`]);
+    if (u.hhIncome !== null && u.hhIncome !== undefined) out.push([`가구 연소득 ${u.hhIncome.toLocaleString()}만 원`]);
+    if (u.school) out.push([u.school]);
+    if (u.marriage) out.push([u.marriage]);
+    (u.interests || []).forEach((v) => out.push([FIELD_NAMES[v] || v, FIELD_ICONS[v]]));
+    (u.tags || []).forEach((v) => { const b = $("tags").querySelector(`[data-v="${CSS.escape(v)}"]`); out.push([b ? b.textContent : v]); });
+    if (u.showAll) out.push(["참여형 포함"]);
+    return out;
+  }
+  function condSummaryHtml() {
+    const chips = condChips(currentUser).map(([t, ic]) => `<li>${ic ? icon(ic) : ""}${esc(t)}</li>`).join("");
+    return `<div class="cond-summary"><ul class="cond-chips" aria-label="내 조건">${chips}</ul>
+      <button type="button" class="change-cond" id="change-cond">${icon("i-sliders")}조건 바꾸기</button></div>`;
+  }
+  // 결과가 0개일 때: 어떤 조건을 풀면 몇 개가 나오는지 실제로 계산해서 한 줄로 알려줘요
+  const RELAX = [
+    ["관심 분야를 모두 풀면", (u) => ((u.interests || []).length ? { interests: [] } : null)],
+    ["시·군·구를 '전체'로 바꾸면", (u) => (u.sigungu ? { sigungu: "" } : null)],
+    ["사는 집을 '선택 안 함'으로 두면", (u) => (u.housing ? { housing: "" } : null)],
+    ["연소득 칸을 비우면", (u) => (u.income !== null && u.income !== undefined ? { income: null } : null)],
+    ["가구 연소득 칸을 비우면", (u) => (u.hhIncome !== null && u.hhIncome !== undefined ? { hhIncome: null } : null)]
+  ];
+  function relaxTip(u) {
+    const open = openPolicies();
+    let best = null;
+    RELAX.forEach(([label, patch]) => {
+      const p = patch(u);
+      if (!p) return;
+      const n = window.YbfMatch.findMatches({ ...u, ...p }, open).list.length;
+      if (n && (!best || n > best.n)) best = { label, n };
+    });
+    if (best) return `${best.label} 정책 ${best.n.toLocaleString()}개를 볼 수 있어요.`;
+    return "나이·사는 곳·하는 일에 맞는 정책이 아직 없어요. 입력한 조건을 다시 확인해 주세요.";
+  }
+  function emptyHtml() {
+    return `<div class="empty-state">
+        <p class="summary-title">조건에 맞는 정책이 없어요</p>
+        <p class="empty-tip">${esc(relaxTip(currentUser))}</p>
+        ${hiddenCount ? `<p class="summary-sub"><span class="nobr">참여형 정책${tipBtn("participate", "참여형 정책")} ${hiddenCount.toLocaleString()}개는 숨김 <button type="button" class="text-btn" id="show-hidden">보기</button></span></p>` : ""}
+        ${condSummaryHtml()}
+      </div>`;
   }
   // 숫자: 처음 뜰 때 한 번만 전체 수 → 결과 수로 0.6초 줄어들고, 끝나면 라임 형광펜
   function startCount(n) {
@@ -272,7 +395,9 @@
   function renderResults() {
     const list = currentMatches;
     currentFilter = "전체";
+    currentSort = "fit";
     shownCount = PAGE_SIZE;
+    staggerNext = true;
     $("result-area").hidden = false;
     if (browseField) {
       $("summary").innerHTML = browseSummaryHtml(list.length);
@@ -282,7 +407,7 @@
     }
     $("summary").innerHTML = list.length
       ? summaryHtml(list.length)
-      : `조건에 맞는 혜택을 찾지 못했어요<br><span class="empty">필요한 분야를 더 고르거나, 학력·혼인 같은 조건을 확인해 주세요.${hiddenCount ? ` 참여형 정책 ${hiddenCount}개는 숨겨져 있어요. <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</span>`;
+      : emptyHtml();
     if (list.length) startCount(list.length);
     renderFilters();
     renderCards();
@@ -291,10 +416,16 @@
     const all = filteredMatches();
     const list = all.slice(0, shownCount);
     $("results").innerHTML = list.map(cardHtml).join("");
+    $("results").removeAttribute("aria-busy");
+    if (staggerNext) {
+      staggerNext = false;
+      if (!reduceMotion()) [...$("results").children].slice(0, 9).forEach((c, i) => { c.style.setProperty("--i", i); c.classList.add("enter"); });
+    }
     const rest = all.length - list.length;
     $("more").hidden = rest <= 0;
     $("more").textContent = `더 보기 (${rest.toLocaleString()}개 남음)`;
     loadReasons(list);
+    queueFloating();
   }
   $("more").addEventListener("click", () => { shownCount += PAGE_SIZE; renderCards(); });
 
@@ -384,13 +515,16 @@
     const log = chatLog(id);
     if (!log.children.length) log.innerHTML = `<div class="a">안녕하세요! '${esc(nameOf(policy))}'에 대해 궁금한 걸 물어보세요.</div>`;
     $("chat-body").replaceChildren(log);
+    if ($("chat-modal").hidden) lockScroll();
     $("chat-modal").hidden = false;
-    document.body.style.overflow = "hidden";
+    queueFloating();
     setTimeout(() => $("chat-input").focus(), 50);
   }
   function closeChat() {
+    if ($("chat-modal").hidden) return;
     $("chat-modal").hidden = true;
-    document.body.style.overflow = "";
+    unlockScroll();
+    queueFloating();
     chatPolicyId = null;
   }
   function sendChat(text) {
@@ -431,18 +565,68 @@
   let currentFilter = "전체";
   function renderFilters() {
     const counts = {};
-    currentMatches.forEach((p) => { const c = categoryOf(p).name; counts[c] = (counts[c] || 0) + 1; });
-    const order = currentMatches.some((p) => p.category) ? Object.keys(LIVE_CATS) : [...CATEGORIES.map((c) => c.name), "기타"];
-    const names = ["전체", ...order].filter((n) => n === "전체" || counts[n]);
-    $("filters").innerHTML = currentMatches.length > 1
-      ? names.map((n) => `<button type="button" class="filter-chip${n === currentFilter ? " on" : ""}" data-cat="${esc(n)}" aria-pressed="${n === currentFilter}">${esc(n)} <b>${n === "전체" ? currentMatches.length : counts[n]}</b></button>`).join("")
+    currentMatches.forEach((p) => { const f = fieldOf(p); counts[f] = (counts[f] || 0) + 1; });
+    const names = ["전체", ...FIELD_ORDER.filter((f) => counts[f])];
+    // 분야 타일로 둘러볼 때는 한 분야뿐이고, 이미 마감 빠른 순이라 탭·정렬을 숨겨요
+    const many = !browseField && currentMatches.length > 1;
+    $("filters").innerHTML = many && names.length > 2
+      ? names.map((n) => `<button type="button" class="filter-chip${n === currentFilter ? " on" : ""}" data-cat="${esc(n)}" aria-pressed="${n === currentFilter}">${n === "전체" ? "" : icon(FIELD_ICONS[n])}${esc(n === "전체" ? "전체" : fieldLabel(n))} <b>${n === "전체" ? currentMatches.length : counts[n]}</b></button>`).join("")
       : "";
+    $("sort").hidden = !many;
+    markSeg($("sort"), (b) => b.dataset.sort === currentSort);
+    $("sort-mini").hidden = !many;
+    $("sort-mini-label").textContent = SORT_NAMES[currentSort];
+    sortItems().forEach((b) => b.setAttribute("aria-checked", b.dataset.sort === currentSort));
+    $("result-bar").hidden = !many;
   }
+  function applySort(v) {
+    if (v === currentSort) return;
+    currentSort = v;
+    shownCount = PAGE_SIZE;
+    renderFilters();
+    renderCards();
+    keepBarInPlace();
+  }
+  setupSeg($("sort"), (b) => applySort(b.dataset.sort));
+  // 모바일: 탭 줄 오른쪽 끝의 작은 정렬 버튼 → 작은 메뉴
+  const SORT_NAMES = { fit: "잘 맞는 순", deadline: "마감 빠른 순" };
+  const sortItems = () => [...$("sort-menu").querySelectorAll('[role="menuitemradio"]')];
+  function openSortMenu() {
+    $("sort-menu").hidden = false;
+    $("sort-mini-btn").setAttribute("aria-expanded", "true");
+    (sortItems().find((b) => b.dataset.sort === currentSort) || sortItems()[0]).focus();
+  }
+  function closeSortMenu(focusBtn) {
+    if ($("sort-menu").hidden) return;
+    $("sort-menu").hidden = true;
+    $("sort-mini-btn").setAttribute("aria-expanded", "false");
+    if (focusBtn) $("sort-mini-btn").focus();
+  }
+  $("sort-mini-btn").addEventListener("click", () => ($("sort-menu").hidden ? openSortMenu() : closeSortMenu()));
+  $("sort-menu").addEventListener("click", (e) => {
+    const b = e.target.closest('[role="menuitemradio"]');
+    if (!b) return;
+    closeSortMenu(true);
+    applySort(b.dataset.sort);
+  });
+  $("sort-menu").addEventListener("keydown", (e) => {
+    const list = sortItems(), i = list.indexOf(document.activeElement);
+    if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSortMenu(true); return; }
+    if (e.key === "Tab") { closeSortMenu(); return; }
+    const step = { ArrowDown: 1, ArrowUp: -1 }[e.key];
+    const j = step ? (i + step + list.length) % list.length : e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : null;
+    if (j === null) return;
+    e.preventDefault();
+    list[j].focus();
+  });
+  $("sort-mini-btn").addEventListener("keydown", (e) => { if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); openSortMenu(); } });
+  document.addEventListener("pointerdown", (e) => { if (!e.target.closest("#sort-mini")) closeSortMenu(); });
   function applyFilter(name) {
     currentFilter = name;
     shownCount = PAGE_SIZE;
     renderFilters();
     renderCards();
+    keepBarInPlace();
   }
   $("filters").addEventListener("click", (e) => {
     const chip = e.target.closest(".filter-chip");
@@ -458,7 +642,8 @@
   }
   function saveButton(id) {
     const on = loadSaved().includes(id);
-    return `<button type="button" class="save-btn${on ? " on" : ""}" aria-pressed="${on}">${on ? "★ 관심 정책" : "☆ 관심 저장"}</button>`;
+    const label = on ? "관심 정책에서 빼기" : "관심 정책에 저장";
+    return `<button type="button" class="save-btn icon-btn${on ? " on" : ""}" aria-pressed="${on}" aria-label="${label}" title="${label}">${icon("i-star")}</button>`;
   }
   function renderSavedCount() {
     $("saved-count").textContent = loadSaved().filter((id) => policies.some((p) => p.id === id) || !policies.length).length;
@@ -468,10 +653,37 @@
     const on = ids.includes(id);
     const next = on ? ids.filter((x) => x !== id) : [...ids, id];
     if (!storeSaved(next)) { toast("이 브라우저에서는 저장할 수 없어요"); return; }
-    document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"] .save-btn`).forEach((b) => { b.outerHTML = saveButton(id); });
+    syncSaveButtons(id, !on);
     renderSavedCount();
     if (!$("saved-modal").hidden) renderSavedList();
-    toast(on ? "관심 정책에서 뺐어요" : "관심 정책에 저장했어요");
+    if (on) {
+      const at = ids.indexOf(id);
+      snackbar("관심 정책에서 뺐어요", "되돌리기", () => restoreSaved(id, at));
+    } else toast("관심 정책에 저장했어요");
+  }
+  // 되돌리기: 원래 있던 자리로 다시 넣어요
+  function restoreSaved(id, at) {
+    const ids = loadSaved().filter((x) => x !== id);
+    ids.splice(Math.min(at, ids.length), 0, id);
+    if (!storeSaved(ids)) return;
+    syncSaveButtons(id, true);
+    renderSavedCount();
+    if (!$("saved-modal").hidden) renderSavedList();
+    toast("관심 정책에 다시 넣었어요");
+    const b = document.querySelector(`.card[data-id="${CSS.escape(id)}"] .save-btn`);
+    if (b && $("saved-modal").hidden) b.focus({ preventScroll: true });
+  }
+  function syncSaveButtons(id, on) {
+    const label = on ? "관심 정책에서 빼기" : "관심 정책에 저장";
+    document.querySelectorAll(`.card[data-id="${CSS.escape(id)}"] .save-btn`).forEach((b) => {
+      b.classList.toggle("on", on);
+      b.setAttribute("aria-pressed", on);
+      b.setAttribute("aria-label", label);
+      b.title = label;
+      // 별이 살짝 커졌다 돌아와요
+      b.classList.remove("pop");
+      if (!reduceMotion()) { void b.offsetWidth; b.classList.add("pop"); }
+    });
   }
   function renderSavedList() {
     const list = loadSaved().map((id) => policies.find((p) => p.id === id)).filter(Boolean);
@@ -482,14 +694,23 @@
           <button type="button" class="saved-remove">삭제</button></div></li>`).join("")
       : `<li class="saved-empty">아직 저장한 정책이 없어요. 결과 카드의 ☆ 관심 저장을 눌러 보세요.</li>`;
   }
+  let savedOpener = null;
   function openSaved() {
+    if (!$("saved-modal").hidden) return;
+    savedOpener = document.activeElement;
     renderSavedList();
     $("saved-modal").hidden = false;
-    document.body.style.overflow = "hidden";
+    lockScroll();
+    $("saved-modal").querySelector(".modal-close").focus({ preventScroll: true });
+    queueFloating();
   }
   function closeSaved() {
+    if ($("saved-modal").hidden) return;
+    closeTip();
     $("saved-modal").hidden = true;
-    document.body.style.overflow = "";
+    unlockScroll();
+    if (savedOpener && document.contains(savedOpener)) savedOpener.focus({ preventScroll: true });
+    queueFloating();
   }
   $("saved-open").addEventListener("click", openSaved);
   $("saved-modal").addEventListener("click", (e) => {
@@ -580,8 +801,7 @@
     if (!bad.length) return true;
     showTab("pick");
     const first = $(bad[0][0]);
-    first.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" });
-    first.focus({ preventScroll: true });
+    scrollThenFocus(first, first, "center");
     return false;
   }
   function search() {
@@ -591,19 +811,68 @@
     if (Number.isNaN(u.hhIncome)) u.hhIncome = null;
     browseField = null;
     currentUser = u;
-    const { list, hidden } = window.YbfMatch.findMatches(u, openPolicies());
-    currentMatches = list.map((x) => x.p);
-    matchInfo = new Map(list.map((x) => [x.p.id, x.r]));
-    hiddenCount = hidden;
-    reasonCache.clear();
     try { history.replaceState(null, "", shareUrl()); } catch (e) { /* file:// 등에서는 무시 */ }
-    renderResults();
-    $("result-area").scrollIntoView({ behavior: "smooth", block: "start" });
+    closeCondSheet(false);
+    withSkeleton(() => {
+      const { list, hidden } = window.YbfMatch.findMatches(u, openPolicies());
+      currentMatches = list.map((x) => x.p);
+      matchInfo = new Map(list.map((x) => [x.p.id, x.r]));
+      hiddenCount = hidden;
+      reasonCache.clear();
+    });
     return true;
+  }
+  // ---------- 스켈레톤: 결과를 기다리는 동안 카드 모양 회색 틀 ----------
+  // 평소엔 바로 결과를 보여주고, 150ms 넘게 기다릴 때(정책 데이터를 아직 받는 중 등)만 틀을 띄워요.
+  // 한 번 떴으면 깜빡이지 않게 최소 300ms는 유지해요.
+  const SKELETON_DELAY = 150, SKELETON_MIN = 300;
+  let skeletonToken = 0;
+  let resolveData, dataFailed = false;
+  const dataReady = new Promise((r) => { resolveData = r; });
+  async function withSkeleton(compute) {
+    const token = ++skeletonToken;
+    let shownAt = 0;
+    const timer = setTimeout(() => {
+      if (token !== skeletonToken) return;
+      showSkeleton();
+      shownAt = performance.now();
+      scrollToResults();
+    }, SKELETON_DELAY);
+    await dataReady;
+    if (token !== skeletonToken) { clearTimeout(timer); return; }
+    if (dataFailed) { clearTimeout(timer); showDataError(); return; }
+    compute();
+    clearTimeout(timer);
+    if (shownAt) {
+      const wait = SKELETON_MIN - (performance.now() - shownAt);
+      if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+      if (token !== skeletonToken) return;
+    }
+    renderResults();
+    if (!shownAt) scrollToResults();
+  }
+  function showDataError() {
+    $("result-area").hidden = false;
+    $("result-bar").hidden = true;
+    $("results").innerHTML = "";
+    $("results").removeAttribute("aria-busy");
+    $("summary").innerHTML = '<span class="empty">정책 데이터를 불러오지 못했어요. 로컬 서버(node server.js)로 열었는지 확인해 주세요.</span>';
+  }
+  function showSkeleton() {
+    $("result-area").hidden = false;
+    $("result-bar").hidden = true;
+    $("more").hidden = true;
+    $("summary").innerHTML = `<div class="sk-summary" aria-hidden="true"><span class="sk sk-title"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span></div><p class="sr-only">조건에 맞는 정책을 찾고 있어요</p>`;
+    $("results").setAttribute("aria-busy", "true");
+    const card = `<div class="card sk-card" aria-hidden="true"><div class="sk-row"><span class="sk sk-badge"></span><span class="sk sk-badge wide"></span></div><span class="sk sk-h"></span><span class="sk sk-line"></span><span class="sk sk-line short"></span><span class="sk sk-box"></span><div class="sk-row sk-actions"><span class="sk sk-btn"></span><span class="sk sk-icon"></span></div></div>`;
+    $("results").innerHTML = card.repeat(isMobile() ? 2 : 6);
+  }
+  function scrollToResults() {
+    $("result-area").scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "start" });
   }
   $("summary").addEventListener("click", (e) => {
     if (e.target.closest("#show-hidden")) { $("show-all").checked = true; search(); }
-    if (e.target.closest("#browse-to-find")) goFind();
+    if (e.target.closest("#browse-to-find") || e.target.closest("#change-cond")) changeCond();
   });
 
   // ===== 분야 타일: 나이를 넣었으면 그 분야로 맞춤 검색, 아니면 그 분야 정책을 모아 보여줘요 =====
@@ -616,15 +885,14 @@
     }
     browseField = field;
     currentUser = null;
-    const list = openPolicies().filter((p) => p.interest === field && p.personal !== false);
-    list.sort((a, b) => (isDated(a.deadline) ? a.deadline : "9999").localeCompare(isDated(b.deadline) ? b.deadline : "9999"));
-    currentMatches = list;
-    matchInfo = new Map();
-    hiddenCount = 0;
-    reasonCache.clear();
     try { history.replaceState(null, "", location.pathname); } catch (e) { /* file:// 등 */ }
-    renderResults();
-    $("result-area").scrollIntoView({ behavior: "smooth", block: "start" });
+    withSkeleton(() => {
+      const list = openPolicies().filter((p) => p.interest === field && p.personal !== false);
+      currentMatches = window.YbfMatch.sortByDeadline(list);
+      matchInfo = new Map();
+      hiddenCount = 0;
+      reasonCache.clear();
+    });
   }
   $("field-tiles").addEventListener("click", (e) => {
     const t = e.target.closest(".tile[data-field]");
@@ -643,9 +911,9 @@
     $("soon").hidden = !list.length;
     $("soon-list").innerHTML = list.map((p) => {
       const meta = [p.org, regionLabel(p)].filter(Boolean).join(" · ");
-      const field = FIELD_NAMES[p.interest] || categoryOf(p).name;
+      const field = fieldOf(p);
       return `<a class="soon-card" href="${esc(p.url)}" target="_blank" rel="noopener">
-          <span class="soon-top">${deadlineBadge(p.deadline)}<span class="cat">${esc(field)}</span></span>
+          <span class="soon-top">${deadlineBadge(p.deadline)}<span class="cat">${icon(FIELD_ICONS[field] || "i-sliders")}${esc(fieldLabel(field))}</span></span>
           <b class="soon-name">${esc(nameOf(p))}</b>
           ${meta ? `<span class="soon-meta">${esc(meta)}</span>` : ""}
           <span class="soon-foot"><span><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>${p.deadline.replace(/-/g, ".")} 마감</span><span class="soon-go">신청 페이지<svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></span></span>
@@ -671,10 +939,20 @@
     e.preventDefault();
     showTab($("tab-pick").getAttribute("aria-selected") === "true" ? "smart" : "pick", true);
   });
+  // 부드럽게 스크롤한 뒤에 칸에 커서를 넣어요.
+  // (Chrome은 부드러운 스크롤 중에 focus()가 불리면 스크롤을 멈춰서, 스크롤이 끝난 뒤에 넣어요)
+  function scrollThenFocus(target, field, block) {
+    const smooth = !reduceMotion();
+    target.scrollIntoView({ behavior: smooth ? "smooth" : "auto", block: block || "start" });
+    if (!smooth) { field.focus({ preventScroll: true }); return; }
+    let done = false;
+    const go = () => { if (done) return; done = true; window.removeEventListener("scrollend", go); field.focus({ preventScroll: true }); };
+    window.addEventListener("scrollend", go);
+    setTimeout(go, 900); // scrollend가 없는 브라우저나, 스크롤할 필요가 없을 때
+  }
   function goFind() {
     showTab("pick");
-    $("find").scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "start" });
-    $("age").focus({ preventScroll: true });
+    scrollThenFocus($("find"), $("age"));
   }
   // 빠른 칩: 누르면 관심 분야에 그 분야를 넣어요
   document.querySelector(".quick").addEventListener("click", (e) => {
@@ -695,13 +973,12 @@
     if (a.dataset.nav === "find") { goFind(); return; }
     showTab("pick");
     $("more-cond").open = true;
-    $("calc").scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" });
-    $("calc-amount").focus({ preventScroll: true });
+    scrollThenFocus($("calc"), $("calc-amount"), "center");
   });
   // '조건 더 넣기'가 접혀 있어도 지금 어떤 값으로 찾는지 보여줘요
   function renderMoreNow() {
     const hs = $("housing").selectedOptions[0];
-    const parts = [hs && hs.value ? hs.textContent : "사는 집 선택 안 함", $("hh-size").value === "1" ? "혼자 살아요" : `가구 ${$("hh-size").selectedOptions[0].textContent}`,
+    const parts = [hs && hs.value ? hs.textContent : "사는 집 선택 안 함", $("hh-size").value === "1" ? "혼자 살아요" : `가구 ${hhText(Number($("hh-size").value))}`,
       $("income").value.trim() === "" ? "연소득 미입력" : `연소득 ${Number($("income").value).toLocaleString()}만 원`];
     const extra = picked("tags").length + ["school", "marriage"].filter((id) => $(id).value).length + ($("hh-income").value.trim() ? 1 : 0);
     $("more-now").textContent = parts.filter(Boolean).join(" · ") + (extra ? ` · 외 ${extra}개` : "");
@@ -933,6 +1210,212 @@
     $("smart-title").innerHTML = aiOn ? '<span class="ai">AI</span>에게 한 문장으로 말해보세요' : "한 문장으로 말해보세요";
   }
 
+  // ===================== UI 부품 =====================
+  const isMobile = () => window.matchMedia && matchMedia("(max-width: 640px)").matches;
+  let scrollLocks = 0;
+  function lockScroll() { if (scrollLocks++ === 0) document.body.style.overflow = "hidden"; }
+  function unlockScroll() { if (scrollLocks > 0 && --scrollLocks === 0) document.body.style.overflow = ""; }
+  const anyModalOpen = () => [...document.querySelectorAll(".modal")].some((m) => !m.hidden);
+
+  // ---------- 세그먼트 컨트롤 (라디오 그룹: 화살표·Home·End로 옮겨요) ----------
+  function markSeg(group, isOn) {
+    group.querySelectorAll('[role="radio"]').forEach((b) => {
+      const on = Boolean(isOn(b));
+      b.setAttribute("aria-checked", on);
+      b.tabIndex = on ? 0 : -1;
+    });
+  }
+  function setupSeg(group, onPick) {
+    group.addEventListener("click", (e) => { const b = e.target.closest('[role="radio"]'); if (b) onPick(b); });
+    group.addEventListener("keydown", (e) => {
+      const list = [...group.querySelectorAll('[role="radio"]')];
+      const i = list.indexOf(document.activeElement);
+      if (i < 0) return;
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key];
+      const j = step ? (i + step + list.length) % list.length : e.key === "Home" ? 0 : e.key === "End" ? list.length - 1 : null;
+      if (j === null) return;
+      e.preventDefault();
+      list[j].focus();
+      onPick(list[j]);
+    });
+  }
+  // 연봉 계산기: 시급·월급·연봉
+  setupSeg($("calc-type-seg"), (b) => {
+    if ($("calc-type").value === b.dataset.v) return;
+    $("calc-type").value = b.dataset.v;
+    markSeg($("calc-type-seg"), (x) => x === b);
+    $("calc-type").dispatchEvent(new Event("change"));
+  });
+
+  // ---------- 수량 스테퍼: 가구원 수 1~6명 이상 ----------
+  const HH_MAX = 6;
+  function hhText(n) { return n >= HH_MAX ? "6명 이상" : n + "명"; }
+  function setHhSize(n, fromUser) {
+    n = Math.max(1, Math.min(HH_MAX, Math.round(Number(n)) || 1));
+    $("hh-size").value = String(n);
+    const t = $("hh-size-text");
+    t.innerHTML = n === 1 ? "1명 <small>혼자</small>" : esc(hhText(n));
+    t.setAttribute("aria-valuenow", n);
+    t.setAttribute("aria-valuetext", n === 1 ? "1명, 혼자" : hhText(n));
+    $("hh-stepper").querySelectorAll(".step-btn").forEach((b) => b.setAttribute("aria-disabled", Number(b.dataset.step) < 0 ? n <= 1 : n >= HH_MAX));
+    if (fromUser) $("hh-size").dispatchEvent(new Event("change", { bubbles: true }));
+  }
+  $("hh-stepper").addEventListener("click", (e) => {
+    const b = e.target.closest(".step-btn");
+    if (!b || b.getAttribute("aria-disabled") === "true") return;
+    setHhSize(Number($("hh-size").value) + Number(b.dataset.step), true);
+  });
+  $("hh-size-text").addEventListener("keydown", (e) => {
+    const step = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1 }[e.key];
+    const n = step ? Number($("hh-size").value) + step : e.key === "Home" ? 1 : e.key === "End" ? HH_MAX : null;
+    if (n === null) return;
+    e.preventDefault();
+    setHhSize(n, true);
+  });
+  setHhSize(1);
+
+  // ---------- 툴팁 ----------
+  let tipFor = null, tipBy = "", tipTimer = 0;
+  function openTip(btn, by) {
+    clearTimeout(tipTimer);
+    if (tipFor && tipFor !== btn) closeTip();
+    const tip = $("tip");
+    tip.textContent = TIPS[btn.dataset.tip] || "";
+    tip.hidden = false;
+    tipFor = btn; tipBy = by;
+    btn.setAttribute("aria-expanded", "true");
+    btn.setAttribute("aria-describedby", "tip");
+    placeTip();
+  }
+  function closeTip() {
+    clearTimeout(tipTimer);
+    if (!tipFor) return;
+    tipFor.setAttribute("aria-expanded", "false");
+    tipFor.removeAttribute("aria-describedby");
+    tipFor = null; tipBy = "";
+    $("tip").hidden = true;
+  }
+  function placeTip() {
+    if (!tipFor) return;
+    if (!document.contains(tipFor)) { closeTip(); return; }
+    const tip = $("tip"), r = tipFor.getBoundingClientRect(), m = 10;
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    const left = Math.min(Math.max(m, r.left + r.width / 2 - w / 2), innerWidth - w - m);
+    let top = r.top - h - 10;
+    const below = top < m;
+    if (below) top = r.bottom + 10;
+    tip.style.left = left + "px";
+    tip.style.top = top + "px";
+    tip.style.setProperty("--arrow-x", r.left + r.width / 2 - left + "px");
+    tip.classList.toggle("below", below);
+  }
+  document.addEventListener("pointerover", (e) => {
+    if (e.pointerType !== "mouse") return;
+    if (e.target.closest("#tip")) { clearTimeout(tipTimer); return; }
+    const b = e.target.closest(".tip-btn");
+    if (b && tipFor !== b) openTip(b, "hover");
+    else if (b) clearTimeout(tipTimer);
+  });
+  document.addEventListener("pointerout", (e) => {
+    if (e.pointerType !== "mouse" || tipBy !== "hover") return;
+    const from = e.target.closest(".tip-btn, #tip");
+    const to = e.relatedTarget && e.relatedTarget.closest ? e.relatedTarget.closest(".tip-btn, #tip") : null;
+    if (from && from !== to) tipTimer = setTimeout(closeTip, 150);
+  });
+  document.addEventListener("focusin", (e) => {
+    const b = e.target.closest && e.target.closest(".tip-btn");
+    if (b && tipFor !== b) openTip(b, "focus");
+  });
+  document.addEventListener("focusout", (e) => { if (tipFor && e.target === tipFor) closeTip(); });
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest(".tip-btn");
+    if (!b) return;
+    e.preventDefault();
+    if (tipFor === b && tipBy === "click") closeTip();
+    else openTip(b, "click");
+  });
+  document.addEventListener("pointerdown", (e) => { if (tipFor && !e.target.closest(".tip-btn, #tip")) closeTip(); });
+  // Esc는 툴팁을 먼저 닫아요 (열린 창은 그대로)
+  window.addEventListener("keydown", (e) => { if (e.key === "Escape" && tipFor) { closeTip(); e.stopImmediatePropagation(); } }, true);
+
+  // ---------- 바텀시트 (모바일): 조건 바꾸기 ----------
+  // 첫 화면의 조건 카드를 그대로 시트 안으로 옮겨서, 입력한 값이 그대로 남아요
+  const findHome = document.createComment("조건 카드 자리");
+  let condOpener = null;
+  const condSheetOpen = () => !$("cond-modal").hidden;
+  function changeCond() { if (isMobile()) openCondSheet(); else goFind(); }
+  function openCondSheet() {
+    if (condSheetOpen()) return;
+    condOpener = document.activeElement;
+    const find = $("find");
+    find.parentNode.insertBefore(findHome, find);
+    $("cond-sheet-body").appendChild(find);
+    showTab("pick");
+    $("cond-modal").hidden = false;
+    lockScroll();
+    $("cond-sheet-body").scrollTop = 0;
+    // 바로 키보드가 올라오지 않게, 입력 칸 대신 시트 제목에 포커스를 둬요
+    $("cond-title").focus({ preventScroll: true });
+    queueFloating();
+  }
+  function closeCondSheet(restoreFocus = true) {
+    if (!condSheetOpen()) return;
+    closeTip();
+    findHome.parentNode.insertBefore($("find"), findHome);
+    findHome.remove();
+    $("cond-modal").hidden = true;
+    unlockScroll();
+    if (restoreFocus && condOpener && document.contains(condOpener)) condOpener.focus({ preventScroll: true });
+    queueFloating();
+  }
+  $("cond-title").tabIndex = -1;
+  $("cond-modal").addEventListener("click", (e) => { if (e.target.closest("[data-close]")) closeCondSheet(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && condSheetOpen()) closeCondSheet(); });
+  $("fab-cond").addEventListener("click", openCondSheet);
+
+  // ---------- 스티키 헤더 · 하단 고정 버튼 · 맨 위로 ----------
+  const navHeight = () => document.querySelector(".topbar").offsetHeight;
+  function setNavH() { document.documentElement.style.setProperty("--nav-h", navHeight() + "px"); }
+  function keepBarInPlace() {
+    // 탭·정렬이 위에 붙은 채로 바꾸면, 바뀐 목록의 첫 카드가 보이게 올려줘요
+    const bar = $("result-bar");
+    if (!bar.classList.contains("stuck")) return;
+    const y = $("results").getBoundingClientRect().top + scrollY - navHeight() - bar.offsetHeight - 8;
+    window.scrollTo({ top: y, behavior: "auto" });
+  }
+  let floatRaf = 0;
+  function queueFloating() { if (!floatRaf) floatRaf = requestAnimationFrame(updateFloating); }
+  function updateFloating() {
+    floatRaf = 0;
+    const nav = navHeight();
+    const area = $("result-area");
+    const on = !area.hidden;
+    const modal = anyModalOpen();
+    const ar = area.getBoundingClientRect();
+    const bar = $("result-bar");
+    if (on && !bar.hidden) {
+      const r = bar.getBoundingClientRect();
+      bar.classList.toggle("stuck", r.top <= nav + 1 && ar.bottom > r.bottom + 40);
+    } else bar.classList.remove("stuck");
+    const fr = $("find").getBoundingClientRect();
+    const findInView = fr.bottom > nav + 40 && fr.top < innerHeight - 40;
+    const fab = on && isMobile() && !modal && !findInView && ar.top < innerHeight && ar.bottom > nav;
+    $("fab-cond").classList.toggle("show", fab);
+    document.body.classList.toggle("has-fab", fab);
+    // 맨 위로: 결과가 화면 2배 이상 길 때만, 결과를 한참 내려왔을 때
+    const long = on && area.offsetHeight >= innerHeight * 2;
+    $("to-top").classList.toggle("show", long && !modal && ar.top < -innerHeight * 0.5);
+  }
+  $("fab-cond").hidden = false;
+  $("to-top").hidden = false;
+  $("to-top").addEventListener("click", () => {
+    window.scrollTo({ top: 0, behavior: reduceMotion() ? "auto" : "smooth" });
+    document.querySelector(".brand").focus({ preventScroll: true });
+  });
+  addEventListener("scroll", () => { queueFloating(); if (tipFor) placeTip(); }, { passive: true });
+  addEventListener("resize", () => { setNavH(); if (!isMobile()) closeCondSheet(false); queueFloating(); placeTip(); });
+  setNavH();
+
   async function init() {
     refreshAiStatus();
     checkAi();
@@ -944,7 +1427,6 @@
     } catch (err) {
       console.warn("personas.json을 불러오지 못해 기본 페르소나를 사용해요.", err);
     }
-    renderPersonas();
     try {
       const r = await fetch("data/regions.json");
       if (r.ok) { REGIONS = await r.json(); window.YbfMatch.setRegions(REGIONS); }
@@ -973,13 +1455,17 @@
       else $("data-chip-text").textContent = `예시 정책 ${policies.length.toLocaleString()}개`;
       renderFieldCounts();
       renderSoon();
+      // 예시 인물은 지역·정책 데이터를 다 읽은 뒤에 보여줘요 (먼저 누르면 시·군·구가 빠지고 결과가 비어요)
+      renderPersonas();
       renderSavedCount();
+      resolveData();
       if (applyUrlConditions()) toast("공유받은 조건으로 찾았어요");
     } catch (err) {
       console.error(err);
       $("data-chip").hidden = true;
-      $("result-area").hidden = false;
-      $("summary").innerHTML = '<span class="empty">정책 데이터를 불러오지 못했어요. 로컬 서버(node server.js)로 열었는지 확인해 주세요.</span>';
+      dataFailed = true;
+      resolveData();
+      showDataError();
     }
   }
   init();

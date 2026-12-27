@@ -62,6 +62,38 @@ test("본문 앞의 ㅇ·○·*·- 기호와 (내용) 같은 머리말을 지워
   assert.equal(cleanText("ㅇ (주요내용) 월세 지원금 월 20만원"), "월세 지원금 월 20만원");
 });
 
+test("본문 앞의 □ ■ ㅁ ◦ ▶ ※ 머리 기호도 지워요", () => {
+  assert.equal(cleanText("□ 청년 월세 지원"), "청년 월세 지원");
+  assert.equal(cleanText("■ (지원내용) 교육비 지원"), "교육비 지원");
+  assert.equal(cleanText("ㅁ (만기) 40년"), "(만기) 40년");
+  assert.equal(cleanText("◦ 취업 상담"), "취업 상담");
+  assert.equal(cleanText("▶ 지원금액 : 월 20만원"), "월 20만원");
+  assert.equal(cleanText("※ 자산심사 부적격자 제외"), "자산심사 부적격자 제외");
+  assert.equal(cleanText("□ ▶ 월 20만원"), "월 20만원");
+  // 낱말 안의 ㅁ·※는 건드리지 않아요
+  assert.equal(cleanText("ㅁㅁ 아카데미"), "ㅁㅁ 아카데미");
+});
+
+test("가운데 나오는 머리 기호는 ' · '로 이어 줘요", () => {
+  assert.equal(cleanText("ㅁ (만기) 40년 ㅁ (금리/한도) 연 2.5%"), "(만기) 40년 · (금리/한도) 연 2.5%");
+  assert.equal(cleanText("교육비 지원 □ 상담 지원\n■ 멘토링"), "교육비 지원 · 상담 지원 · 멘토링");
+  // ※ 뒤는 덧붙이는 말이라 그대로 둬요
+  assert.equal(cleanText("대출금리 연 1.3% ※ 자산심사 있음"), "대출금리 연 1.3% ※ 자산심사 있음");
+});
+
+test("1. 2. 처럼 번호가 이어지면 번호 대신 ' · '로 이어 줘요", () => {
+  assert.equal(cleanText("1. 지역인재 합동채용설명회 2. 취업지원 사업 3. 모의고사"), "지역인재 합동채용설명회 · 취업지원 사업 · 모의고사");
+  assert.equal(cleanText("1) 상담\n2) 교육"), "상담 · 교육");
+  assert.equal(cleanText("① 어업 ② 농업"), "어업 · 농업");
+  // 쌍점·쉼표 바로 뒤의 번호는 ' · ' 없이 번호만 지워요
+  assert.equal(cleanText("대상 : ①정읍시 거주, ②1인 소상공인"), "대상 : 정읍시 거주, 1인 소상공인");
+  // 번호가 하나뿐이거나 이어지지 않으면 그대로
+  assert.equal(cleanText("연 1. 5회 지원"), "연 1. 5회 지원");
+  assert.equal(cleanText("지원 2. 상담 4. 교육"), "지원 2. 상담 4. 교육");
+  // 소수점은 번호가 아니에요
+  assert.equal(cleanText("금리 1.5% 2.0% 인하"), "금리 1.5% 2.0% 인하");
+});
+
 test("짝이 안 맞는 따옴표를 바로잡아요", () => {
   assert.equal(cleanText("사각지대에 놓인 ’일하는 청년‘의 노후설계 지원"), "사각지대에 놓인 ‘일하는 청년’의 노후설계 지원");
   assert.equal(cleanText("청년 ‘마음건강 바우처 지원"), "청년 마음건강 바우처 지원");
@@ -77,7 +109,6 @@ test("그 밖의 원문 글자는 바꾸지 않아요", () => {
     '"청년" 지원사업',
     "‘청년 마음’ 상담 지원",
     "’26년 사업비 지원",
-    "※ ‘25. 3. 30. 이전 보증 가입자는 최대 30만원",
     "케이팝 사관학교 설치(2단계) : ‘24",
     "운영(’19년~’21년) 시범사업",
     "‘7979 서울 러닝크루’를 통해 서울을 달려요",
@@ -86,6 +117,7 @@ test("그 밖의 원문 글자는 바꾸지 않아요", () => {
   ];
   for (const t of keep) assert.equal(cleanText(t), t);
   assert.equal(cleanText("ㅇ(상환유예) 근로소득"), "(상환유예) 근로소득");
+  assert.equal(cleanText("※ ‘25. 3. 30. 이전 보증 가입자는 최대 30만원"), "‘25. 3. 30. 이전 보증 가입자는 최대 30만원");
   assert.equal(cleanText(""), "");
   assert.equal(cleanText(null), "");
 });

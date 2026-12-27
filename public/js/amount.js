@@ -77,8 +77,30 @@
   }
 
   // ===== 원문 표시 정리 =====
-  // 지우는 것: 맨 앞의 ㅇ ○ * - 기호, (내용)·지원금액: 같은 머리말, 짝이 안 맞는 따옴표. 그 밖의 글자는 그대로 둬요.
-  const LEAD_MARK = /^[\sㅇ○*\-]+/;
+  // 지우는 것: 맨 앞의 ㅇ ○ * - □ ■ ㅁ ◦ ▶ ※ 기호, (내용)·지원금액: 같은 머리말, 짝이 안 맞는 따옴표.
+  // 가운데 나오는 머리 기호와 이어지는 번호(1. 2. / 1) 2) / ① ②)는 ' · '로 이어 줘요. 그 밖의 글자는 그대로 둬요.
+  // ㅇ·ㅁ은 낱말(ㅁㅁ 아카데미)일 수 있어서, 뒤에 빈칸이나 ( 가 올 때만 기호로 봐요
+  const LEAD_MARK = /^\s*(?:[○*\-□■◦▶※•▪]|[ㅇㅁ](?=[\s(]))\s*/;
+  const MID_MARK = /\s+(?:[○□■◦▶•▪]|[ㅇㅁ])(?=[\s(])\s*/g;
+  const NUM_MARK = /(^|\s)(?:(\d{1,2})[.)](?=\s)|([\u2460-\u2473]))\s*/g;
+  // 1부터 차례로 이어지는 번호가 둘 이상일 때만 번호를 ' · '로 바꿔요 (맨 앞이거나 쌍점·쉼표 바로 뒤면 번호만 지워요)
+  function joinNumbered(s) {
+    const hits = [];
+    let expect = 1, m;
+    NUM_MARK.lastIndex = 0;
+    while ((m = NUM_MARK.exec(s))) {
+      const n = m[2] ? Number(m[2]) : m[3].charCodeAt(0) - 0x2460 + 1;
+      if (n === expect) { hits.push({ at: m.index, len: m[0].length }); expect++; }
+    }
+    if (hits.length < 2) return s;
+    let out = "", last = 0;
+    hits.forEach((h, i) => {
+      const before = s.slice(0, h.at).trimEnd();
+      out += s.slice(last, h.at) + (i === 0 && !before ? "" : /[:：,·]$/.test(before) ? (/\s$/.test(s.slice(0, h.at)) ? "" : " ") : " · ");
+      last = h.at + h.len;
+    });
+    return out + s.slice(last);
+  }
   const LEAD_HEAD_PAREN = /^\(\s*(?:(?:주요|지\s*원|사업)\s*)?(?:내\s*용|금\s*액|규\s*모|개\s*요)\s*\)\s*/;
   const LEAD_HEAD_COLON = /^(?:(?:주요|지\s*원|사업)\s*)?(?:내\s*용|금\s*액|액|규\s*모|개\s*요)\s*[:：]\s*/;
 
@@ -118,6 +140,9 @@
       s = s.replace(LEAD_MARK, "").replace(LEAD_HEAD_PAREN, "").replace(LEAD_HEAD_COLON, "");
       if (s === before) break;
     }
+    const marked = s;
+    s = joinNumbered(s).replace(MID_MARK, " · ");
+    if (s !== marked) s = s.replace(/(?:\s*·\s*){2,}/g, " · ").replace(/\s*\n\s*/g, " ").trim();
     return s;
   }
 

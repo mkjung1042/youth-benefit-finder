@@ -178,5 +178,11 @@
     return { list: sortResults(hits), hidden };
   }
 
-  globalThis.YbfMatch = { MEDIAN_2026, JOBS, SCHOOLS, TAGS, setRegions, sigunguName, check, findMatches };
+  // 마감 빠른 순: 날짜가 있는 정책을 가까운 순으로, 상시·공고 확인은 뒤로. 같은 날짜는 원래(잘 맞는) 순서를 지켜요
+  function sortByDeadline(list) {
+    const key = (p) => (/^\d{4}-\d{2}-\d{2}$/.test(p.deadline || "") ? p.deadline : "9999");
+    return list.map((p, i) => [p, i]).sort((x, y) => key(x[0]).localeCompare(key(y[0])) || x[1] - y[1]).map(([p]) => p);
+  }
+
+  globalThis.YbfMatch = { MEDIAN_2026, JOBS, SCHOOLS, TAGS, setRegions, sigunguName, check, findMatches, sortByDeadline };
 })();
