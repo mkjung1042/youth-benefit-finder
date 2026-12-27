@@ -285,8 +285,19 @@
         <div class="card-links">
           ${detail ? `<a class="text-link" href="${esc(detail)}" target="_blank" rel="noopener">자세히<span class="sr-only"> (온통청년 상세, 새 창)</span></a>` : ""}
           <button type="button" class="text-link ask-open">${aiEnabled() ? "AI에게 " : ""}물어보기</button>
+          ${calButton(p)}
         </div>
       </article>`;
+  }
+  // ---------- 마감일을 캘린더에 추가 (.ics 파일 내려받기, 상시·공고 확인은 제외) ----------
+  function calButton(p) {
+    if (!window.YbfIcs || !window.YbfIcs.canAdd(p)) return "";
+    return `<button type="button" class="text-link cal-add">캘린더에 추가<span class="sr-only"> (마감일 ${esc(p.deadline)}, .ics 파일)</span></button>`;
+  }
+  const calItem = (p) => ({ ...p, name: nameOf(p) });
+  function addToCalendar(list) {
+    if (!window.YbfIcs || !window.YbfIcs.download(list.map(calItem))) return;
+    toast(list.length > 1 ? `마감일 ${list.length}개를 캘린더 파일로 받았어요` : "캘린더 파일을 받았어요. 열면 일정이 추가돼요");
   }
   function filteredMatches() {
     const sorted = currentSort === "deadline" ? window.YbfMatch.sortByDeadline(currentMatches) : currentMatches;
@@ -403,6 +414,7 @@
       $("summary").innerHTML = browseSummaryHtml(list.length);
       renderFilters();
       renderCards();
+      renderNearMisses();
       return;
     }
     $("summary").innerHTML = list.length
@@ -411,6 +423,7 @@
     if (list.length) startCount(list.length);
     renderFilters();
     renderCards();
+    renderNearMisses();
   }
   function renderCards() {
     const all = filteredMatches();
@@ -428,6 +441,43 @@
     queueFloating();
   }
   $("more").addEventListener("click", () => { shownCount += PAGE_SIZE; renderCards(); });
+
+  // ---------- 아깝게 빠진 혜택: 조건 하나만 달라서 빠진 정책 (최대 6개, 접힌 상자) ----------
+  function renderNearMisses() {
+    const box = $("near");
+    const near = !browseField && currentUser ? window.YbfMatch.findNearMisses(currentUser, openPolicies(), 6) : [];
+    box.hidden = !near.length;
+    box.open = false;
+    $("near-n").textContent = near.length;
+    $("near-list").innerHTML = near.map(nearHtml).join("");
+  }
+  function nearHtml({ p, miss }) {
+    const field = fieldOf(p);
+    const amount = window.YbfAmount ? window.YbfAmount.extractAmount(p) : null;
+    const detail = p.detailUrl || p.url;
+    const add = miss.key === "interest" && miss.need && !(currentUser.interests || []).includes(miss.need)
+      ? `<button type="button" class="near-add" data-field="${esc(miss.need)}">${icon("i-plus")}이 분야도 보기</button>` : "";
+    return `
+      <article class="near-card" data-id="${esc(p.id)}">
+        <div class="card-badges">${deadlineBadge(p.deadline)}<span class="cat">${icon(FIELD_ICONS[field] || "i-sliders")}${esc(fieldLabel(field))}</span></div>
+        <h3>${esc(nameOf(p))}</h3>
+        ${amount ? `<p class="amount">${esc(amount)}</p>` : ""}
+        <p class="near-why">${icon("i-info")}<span>${esc(window.YbfMatch.missText(miss, FIELD_NAMES))}</span></p>
+        <div class="near-actions">${add}${detail ? `<a class="text-link" href="${esc(detail)}" target="_blank" rel="noopener">자세히<span class="sr-only"> (새 창)</span></a>` : ""}</div>
+      </article>`;
+  }
+  // [이 분야도 보기]: 관심 분야에 넣고 다시 찾아요
+  $("near-list").addEventListener("click", (e) => {
+    const b = e.target.closest(".near-add");
+    if (!b) return;
+    const field = b.dataset.field;
+    setPicked("interests", [...new Set([...picked("interests"), field])]);
+    if (search()) toast(`관심 분야에 '${FIELD_NAMES[field] || field}'${objJosa(FIELD_NAMES[field] || field)} 넣었어요`);
+  });
+  function objJosa(word) {
+    const c = String(word).charCodeAt(String(word).length - 1);
+    return c >= 0xac00 && c <= 0xd7a3 && (c - 0xac00) % 28 ? "을" : "를";
+  }
 
   function setReason(id, text) {
     reasonCache.set(id, text);
@@ -569,7 +619,8 @@
     const names = ["전체", ...FIELD_ORDER.filter((f) => counts[f])];
     // 분야 타일로 둘러볼 때는 한 분야뿐이고, 이미 마감 빠른 순이라 탭·정렬을 숨겨요
     const many = !browseField && currentMatches.length > 1;
-    $("filters").innerHTML = many && names.length > 2
+    // 분야가 하나뿐이어도 탭 줄을 그대로 보여줘요 (어느 결과에서든 탭 + 정렬이 한 줄로 같은 모양)
+    $("filters").innerHTML = many
       ? names.map((n) => `<button type="button" class="filter-chip${n === currentFilter ? " on" : ""}" data-cat="${esc(n)}" aria-pressed="${n === currentFilter}">${n === "전체" ? "" : icon(FIELD_ICONS[n])}${esc(n === "전체" ? "전체" : fieldLabel(n))} <b>${n === "전체" ? currentMatches.length : counts[n]}</b></button>`).join("")
       : "";
     $("sort").hidden = !many;
@@ -688,11 +739,31 @@
   function renderSavedList() {
     const list = loadSaved().map((id) => policies.find((p) => p.id === id)).filter(Boolean);
     $("saved-list").innerHTML = list.length
-      ? list.map((p) => `<li class="saved-item" data-id="${esc(p.id)}">
-          <div><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span><b>${esc(nameOf(p))}</b><p>${esc(shown(p.benefit))}</p></div>
-          <div class="saved-actions"><a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
-          <button type="button" class="saved-remove">삭제</button></div></li>`).join("")
+      ? list.map(savedItemHtml).join("")
       : `<li class="saved-empty">아직 저장한 정책이 없어요. 결과 카드의 ☆ 관심 저장을 눌러 보세요.</li>`;
+    // 마감일 모두 캘린더에 추가: 지나지 않은 마감일만 (상시·공고 확인은 빼요)
+    const dated = savedCalList(list);
+    $("saved-tools").hidden = !dated.length;
+    $("saved-cal-note").textContent = dated.length ? `마감일 있는 정책 ${dated.length}개 · 3일 전 알림` : "";
+  }
+  // 결과 카드와 같은 모양: D-day·분야 배지, 이름, 금액 줄, [신청 페이지] + 빼기 아이콘 버튼
+  function savedItemHtml(p) {
+    const field = fieldOf(p);
+    const amount = window.YbfAmount ? window.YbfAmount.extractAmount(p) : null;
+    const name = nameOf(p);
+    return `<li class="saved-item" data-id="${esc(p.id)}">
+          <div class="card-badges">${deadlineBadge(p.deadline)}<span class="cat">${icon(FIELD_ICONS[field] || "i-sliders")}${esc(fieldLabel(field))}</span></div>
+          <b>${esc(name)}</b>
+          ${amount ? `<p class="saved-amount">${esc(amount)}</p>` : `<p>${esc(shown(p.benefit))}</p>`}
+          <div class="card-actions">
+            <a class="apply-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지${icon("i-arrow")}</a>
+            <button type="button" class="saved-remove icon-btn" aria-label="${esc(name)} 관심 정책에서 빼기" title="관심 정책에서 빼기">${icon("i-trash")}</button>
+          </div></li>`;
+  }
+  function savedCalList(list) {
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    return (list || loadSaved().map((id) => policies.find((p) => p.id === id)).filter(Boolean))
+      .filter((p) => window.YbfIcs && window.YbfIcs.canAdd(p) && p.deadline >= today);
   }
   let savedOpener = null;
   function openSaved() {
@@ -717,6 +788,7 @@
     if (e.target.closest("[data-close]")) closeSaved();
     const rm = e.target.closest(".saved-remove");
     if (rm) toggleSaved(rm.closest(".saved-item").dataset.id);
+    if (e.target.closest("#saved-cal")) addToCalendar(savedCalList());
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("saved-modal").hidden) closeSaved(); });
 
@@ -1194,6 +1266,7 @@
     if (!card) return;
     if (e.target.closest(".save-btn")) toggleSaved(card.dataset.id);
     if (e.target.closest(".ask-open")) openChat(card.dataset.id);
+    if (e.target.closest(".cal-add")) { const p = policies.find((x) => x.id === card.dataset.id); if (p) addToCalendar([p]); }
   });
 
   $("chat-chips").innerHTML = EXAMPLE_QUESTIONS.map((q) => `<button type="button" class="chip">${esc(q)}</button>`).join("");

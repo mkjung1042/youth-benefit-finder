@@ -104,3 +104,67 @@ test("마감 빠른 순: 날짜가 있는 정책을 가까운 순으로, 상시�
   assert.deepEqual(M.sortByDeadline(list).map((p) => p.id), ["c", "e", "b", "a", "d"]);
   assert.deepEqual(list.map((p) => p.id), ["a", "b", "c", "d", "e"]); // 원래 목록은 그대로
 });
+
+// ===== 아깝게 빠진 혜택 =====
+const miss = (u, p) => M.missedConditions({ ...USER, ...u }, { ...POLICY, ...p });
+
+test("빠진 조건 목록: 맞는 정책은 빈 목록, 안 맞는 조건은 모두 실제 값과 함께 돌려줘요", () => {
+  assert.deepEqual(miss({}, {}), []);
+  assert.deepEqual(miss({ income: 3820 }, { maxIncome: 3700 }), [{ key: "income", max: 3700, income: 3820 }]);
+  assert.deepEqual(miss({ age: 18 }, { minAge: 19 }), [{ key: "age", min: 19, max: 39, age: 18, young: true }]);
+  assert.deepEqual(miss({ interests: ["취업"] }, {}), [{ key: "interest", need: "주거" }]);
+  // 여러 개가 안 맞으면 모두 담아요 (나이 + 소득)
+  assert.deepEqual(miss({ age: 18, income: 4000 }, { maxIncome: 3700 }).map((m) => m.key), ["age", "income"]);
+  // 지역이 다르면 region
+  assert.deepEqual(miss({ sigungu: "11470" }, { nationwide: false, regions: ["서울"], zips: ["11440"], wholeSido: [] }).map((m) => m.key), ["region"]);
+});
+
+test("빠진 조건 목록은 check()와 같은 판단을 해요", () => {
+  const cases = [
+    [{}, { schools: ["0049005"] }], [{ school: "대학 재학" }, { schools: ["0049005"] }],
+    [{}, { marriage: "기혼" }], [{ housing: "자가" }, { needsNoHouse: true }], [{ housing: "부모님집" }, { needsLiveApart: true }],
+    [{}, { jobs: ["0013003"] }], [{}, { sbiz: ["0014001"] }], [{ tags: ["중소기업"] }, { sbiz: ["0014001"] }],
+    [{ hhSize: 2, hhIncome: 3600 }, { medianPct: 60 }], [{ housing: "전세" }, { rent: ["월세"] }], [{ age: 40 }, {}]
+  ];
+  for (const [u, p] of cases) assert.equal(miss(u, p).length === 0, ok(u, p), JSON.stringify([u, p]));
+});
+
+test("빠진 이유 문장은 실제 값으로 써요", () => {
+  const names = { 창업: "창업", 주거: "주거비" };
+  const text = (u, p) => M.missText(miss(u, p)[0], names);
+  assert.equal(text({ income: 3820 }, { maxIncome: 3700 }), "연소득 기준(3,700만 원)보다 120만 원 많아요");
+  assert.equal(text({ age: 18 }, { minAge: 19 }), "만 19세부터예요. 내년에 해당돼요");
+  assert.equal(text({ age: 17 }, { minAge: 19 }), "만 19세부터예요. 2년 뒤에 해당돼요");
+  assert.equal(text({ interests: ["주거"] }, { interest: "창업" }), "관심 분야에 '창업'을 넣으면 보여요");
+  assert.equal(text({ interests: ["창업"] }, { interest: "주거" }), "관심 분야에 '주거비'를 넣으면 보여요");
+  assert.equal(text({ hhSize: 2, hhIncome: 3600 }, { medianPct: 60 }), "가구 소득이 중위소득 60%(2인 가구 월 252만 원)보다 월 48만 원 많아요");
+  assert.equal(text({ housing: "자가" }, { needsNoHouse: true }), "무주택 청년 대상이에요");
+  assert.equal(text({}, { sbiz: ["0014001"] }), "'중소기업 재직자'에 해당하면 받을 수 있어요");
+});
+
+test("아깝게 빠진 혜택: 조건 하나만 안 맞고, 바꿀 수 없는 지역·나이 초과는 빼요 (최대 6개)", () => {
+  const u = { ...USER, interests: ["주거"] };
+  const P = (id, extra) => ({ ...POLICY, id, ...extra });
+  const list = [
+    P("ok", {}),                                                     // 맞음 → 빠진 게 아님
+    P("income", { maxIncome: 2900 }),                                 // 100만 원 차이 → 아깝다
+    P("far-income", { maxIncome: 1000 }),                             // 2,000만 원 차이 → 아깝지 않음
+    P("field", { interest: "창업" }),                                 // 관심 분야만 다름
+    P("two", { maxIncome: 2900, interest: "창업" }),                  // 두 개 안 맞음
+    P("region", { nationwide: false, regions: ["서울"], zips: ["11470"], wholeSido: [] }), // 지역 → 뺌
+    P("old", { maxAge: 26 }),                                         // 나이 초과 → 뺌
+    P("young", { minAge: 28 }),                                       // 내년이면 해당 → 아깝다
+    P("hidden", { maxIncome: 2900, personal: false }),                // 참여형(숨김) → 뺌
+    P("job", { jobs: ["0013003"] }),                                  // 재직자에게 미취업 청년 대상 → 아깝지 않음
+    P("house", { needsNoHouse: true, rent: ["전세"] }),               // 사는 집이 달라서 → 뺌
+    P("school", { schools: ["0049005"] })                             // 학력을 골랐는데 다름 → 뺌
+  ];
+  const ids = M.findNearMisses(u, list).map((x) => x.p.id);
+  assert.deepEqual([...ids].sort(), ["field", "income", "young"]);
+  // 학력 칸을 비워 둬서 빠졌다면 '고르면 확인할 수 있어요'로 보여줘요
+  assert.deepEqual(M.findNearMisses({ ...u, school: "" }, [P("school", { schools: ["0049005"] })]).map((x) => x.p.id), ["school"]);
+  // 금액·나이처럼 가까운 것이 관심 분야보다 먼저
+  assert.equal(ids[ids.length - 1], "field");
+  const many = Array.from({ length: 10 }, (_, i) => P("f" + i, { interest: "창업" }));
+  assert.ok(M.findNearMisses(u, many).length <= 6);
+});

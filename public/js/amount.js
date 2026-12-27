@@ -3,7 +3,8 @@
 (function () {
   const MONEY = /\d[\d,.]*\s*(?:억|천만|백만|만|천)?\s*원|\d[\d,.]*\s*%/g;
   // 항목 기호·문장 끝에서 구절을 나눠요
-  const SPLIT = /(?:^|\s)[ㅇ○※▶■□•]\s*|\s\*\s|\s-\s?|\s\d{1,2}\.\s|[①②③④⑤⑥⑦⑧⑨⑩]|\.\s|\n|\s(?=(?:신청\s*방법|지원\s*대상|지급\s*방법|제출\s*서류|선정\s*방법|채용기관|지원방법)\s*[:：/]?)/;
+  const SPLIT = /(?:^|\s)[ㅇ○※▶■□•]\s*|\s\*\s|\s-\s?|\s\d{1,2}\.\s|[①②③④⑤⑥⑦⑧⑨⑩]|\.\s|\n|\s(?=\(?\s*(?:신청\s*방법|지원\s*대상|지급\s*방법|제출\s*서류|선정\s*방법|채용기관|지원방법|지원\s*인원|지원\s*절차|추진\s*방법|사\s*업\s*량|추가\s*자격|수행\s*기관)\s*\)?\s*[:：/]?)|\s(?=\(\s*(?:주요|지\s*원|사업)?\s*(?:내\s*용|금\s*액|규\s*모)\s*\))|\s(?=[가-힣]{0,4}(?:내\s*용|금\s*액)\s*[:：])/;
+  // 구절 중간의 (지원내용)·지원내용: 같은 머리말 앞에서도 나눠요 → 앞 문장 꼬리("…다를 수 있음")가 금액 줄에 붙지 않게
   const LABEL = /^\(?\s*(?:주요\s*내용|지원\s*내\s*용|지\s*원\s*금?\s*액|지원\s*규모)\s*\)?\s*[:：]?\s*/;
   const BENEFIT_WORD = /지원|지급|환급|적립|장려금|수당|응원금|한도|감면|할인|무료|이자/;
   // 이 말 바로 뒤에 붙은 금액은 자격 조건이에요 (예: 연소득 3천만원, 시급 12,110원, 보증금 3억원)
@@ -12,7 +13,8 @@
   const MAX_LEN = 60;
 
   function cleanClause(s) {
-    let out = s;
+    // 맨 앞의 주소 덩어리(신청(복지로(http://…)))는 빼요
+    let out = s.replace(/^\S*https?:\/\/\S*\s+/, "");
     // 앞 구절에서 이어진 닫는 괄호가 먼저 나오면 그 뒤부터 써요
     const close = out.indexOf(")");
     if (close !== -1 && (out.indexOf("(") === -1 || out.indexOf("(") > close)) out = out.slice(close + 1);
@@ -23,7 +25,8 @@
     return out.replace(/[\s,·(]+$/, "").trim();
   }
 
-  function scoreClause(clause) {
+  // labeled: 구절이 (지원내용)·지원금액: 같은 머리말로 시작했어요 → 머리말을 지워도 "주는 돈"이라는 단서로 쳐요
+  function scoreClause(clause, labeled) {
     let best = null;
     for (const m of clause.matchAll(MONEY)) {
       const before = clause.slice(0, m.index);
@@ -32,7 +35,7 @@
       if (THRESHOLD_AFTER.test(after) && !/한도|지원|지급/.test(clause)) continue;
       if (m[0].includes("%") && (!/지원|환급|감면|할인|금리|이자/.test(clause) || /→/.test(clause))) continue;
       let score = 0;
-      if (BENEFIT_WORD.test(clause)) score += 2;
+      if (BENEFIT_WORD.test(clause) || labeled) score += 2;
       if (/최대|월\s|연\s|연간|1인|1회/.test(clause)) score += 1;
       if (!m[0].includes("%")) score += 1;
       if (score >= 2 && (!best || score > best.score)) best = { score, index: m.index, end: m.index + m[0].length };
@@ -56,7 +59,7 @@
     for (const raw of String(text).split(SPLIT)) {
       if (!raw) continue;
       const clause = cleanClause(raw);
-      const hit = scoreClause(clause);
+      const hit = scoreClause(clause, LABEL.test(raw.replace(/^[\s\-–·ㆍ*:：,]+/, "")) && LABEL.exec(raw.replace(/^[\s\-–·ㆍ*:：,]+/, ""))[0].trim().length > 0);
       if (hit && (!best || hit.score > best.hit.score)) best = { clause, hit };
     }
     if (!best) return null;
@@ -65,7 +68,7 @@
   }
 
   // 개인이 아니라 기업·기관·법인이 받는 금액이에요. 이런 구절은 금액 줄로 쓰지 않아요. (사업장 임대료는 청년창업자 본인 혜택이라 보여줘요)
-  const NOT_PERSONAL = /기업별|기관별|법인/;
+  const NOT_PERSONAL = /기업별|기관별|법인|기업당|업체당|개사/;
 
   function extractAmount(p) {
     if (!p) return null;
@@ -142,6 +145,8 @@
     }
     const marked = s;
     s = joinNumbered(s).replace(MID_MARK, " · ");
+    // 문장 중간의 ※: 괄호 바로 안이면 빈칸만 정리, 아니면 " · "로 이어요. 맨 끝에 혼자 남으면 지워요
+    s = s.replace(/\(\s+※/g, "(※").replace(/\s*※\s*$/, "").replace(/([^(\s])\s*(?:·\s*)?※\s*/g, (m, prev) => prev + " · ");
     if (s !== marked) s = s.replace(/(?:\s*·\s*){2,}/g, " · ").replace(/\s*\n\s*/g, " ").trim();
     return s;
   }
