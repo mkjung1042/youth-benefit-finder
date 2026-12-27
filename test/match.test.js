@@ -189,3 +189,10 @@ test("원인 ② 출생연도로 정한 나이는 이유도 출생연도로 써�
   assert.ok(r.reasons.includes("1992년생 이후 출생자 대상"));
   assert.ok(!r.reasons.some((x) => /만 \d+~\d+세/.test(x)));
 });
+
+test("원인 ⑥ 나이 코드가 원문과 어긋나는 정책은 이유에서 나이 말을 빼고 확인하라고 해요", () => {
+  const r = M.check({ ...USER, age: 35 }, { ...POLICY, minAge: 34, maxAge: 99, ageMismatch: true });
+  assert.equal(r.ok, true);
+  assert.ok(!r.reasons.some((x) => /세/.test(x)), r.reasons.join());
+  assert.ok(r.warns.includes("나이 기준은 공고에서 확인 필요"));
+});

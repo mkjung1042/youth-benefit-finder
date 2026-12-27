@@ -71,6 +71,8 @@
     const birth = p.birthNote ? `${p.birthNote}${/(년생|까지)$/.test(p.birthNote) ? "" : " 출생자"} 대상` : "";
     if (user.age < p.minAge || user.age > p.maxAge) fail({ key: "age", min: p.minAge, max: p.maxAge, age: user.age, young: user.age < p.minAge, ...(birth ? { birth } : {}) });
     else if (birth) reasons.push(birth);
+    // 온통청년 나이 코드가 원문과 어긋나는 정책은 나이를 이유로 들지 않아요
+    else if (p.ageMismatch) warns.push("나이 기준은 공고에서 확인 필요");
     else if (p.maxAge < 99) reasons.push(`만 ${p.minAge}~${p.maxAge}세 대상`);
     else if (p.minAge > 0) reasons.push(`만 ${p.minAge}세 이상 대상`);
 

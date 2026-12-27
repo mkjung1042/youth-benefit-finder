@@ -159,3 +159,21 @@ test("원인 ⑤ 이름에 '월세'·'전세'가 있는 주거 정책은 그 주
   // '희망충전 월세'의 '전 월세'는 전월세가 아니에요
   assert.deepEqual(build({ plcyNm: "제주 청년 희망충전 월세 지원", lclsfNm: "주거" }).rent, ["월세"]);
 });
+
+test("원인 ⑥ 온통청년 나이 코드가 원문 나이와 어긋나면 표시해요", () => {
+  assert.equal(build({ sprtTrgtMinAge: "34", sprtTrgtMaxAge: "99", plcySprtCn: "(대상) 만 19세~39세 청년" }).ageMismatch, true);
+  assert.equal(build({ sprtTrgtMinAge: "19", sprtTrgtMaxAge: "39", addAplyQlfcCndCn: "만 18세 이상 34세 이하 청년" }).ageMismatch, true);
+  // 같으면 표시하지 않아요 (여러 표기, '미만'은 한 살 아래까지)
+  assert.equal(build({ plcySprtCn: "만 19~39세 청년" }).ageMismatch, undefined);
+  assert.equal(build({ plcySprtCn: "만 19세 이상 39세 이하" }).ageMismatch, undefined);
+  assert.equal(build({ plcySprtCn: "19세 이상 40세 미만" }).ageMismatch, undefined);
+  // 원문에 범위가 여럿이면 하나라도 같으면 괜찮아요
+  assert.equal(build({ sprtTrgtMinAge: "13", plcySprtCn: "가족돌봄청년 : 13~39세, 고립은둔청년 : 19~39세" }).ageMismatch, undefined);
+  // 경계 1살 차이("45세 미만"인데 코드 45)는 같다고 봐요
+  assert.equal(build({ sprtTrgtMinAge: "18", sprtTrgtMaxAge: "45", plcySprtCn: "만 18세 이상 45세 미만" }).ageMismatch, undefined);
+  assert.equal(build({ sprtTrgtMinAge: "17", sprtTrgtMaxAge: "48", plcySprtCn: "18~49세 청년" }).ageMismatch, undefined);
+  // 범위를 합치면 코드와 같은 경우 (가족돌봄 13~34세 + 고립은둔 19~39세 = 13~39세)
+  assert.equal(build({ sprtTrgtMinAge: "13", plcySprtCn: "가족돌봄청년(13~34세), 고립은둔청년(19~39세)" }).ageMismatch, undefined);
+  // 코드가 '제한 없음'이면 비교하지 않아요
+  assert.equal(build({ sprtTrgtMinAge: "0", sprtTrgtMaxAge: "0", plcySprtCn: "만 18~39세" }).ageMismatch, undefined);
+});

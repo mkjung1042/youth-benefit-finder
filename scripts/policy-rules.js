@@ -217,6 +217,23 @@ export function notForPerson(name, text) {
   return false;
 }
 
+// ---------- 원문 나이와 코드 비교 ----------
+// 온통청년 나이 코드가 원문과 다른 정책이 있어요 (예: 코드 34~99세, 원문 "만 19세~39세").
+// 원문의 나이 범위가 하나도 코드와 같지 않으면 표시해서, 화면에서 나이를 이유로 들지 않게 해요.
+const AGE_RANGES = [
+  [/(?:만\s*)?(\d{1,2})\s*세?\s*(?:~|∼|～|-|부터)\s*(?:만\s*)?(\d{1,2})\s*세(?!\s*미만)/g, 0],
+  [/(?:만\s*)?(\d{1,2})\s*세\s*이상\s*[~,]?\s*(?:만\s*)?(\d{1,2})\s*세\s*이하/g, 0],
+  [/(?:만\s*)?(\d{1,2})\s*세?\s*(?:이상\s*)?(?:~|∼|～|-|부터)?\s*(?:만\s*)?(\d{1,2})\s*세\s*미만/g, 1]
+];
+export function textAgeRanges(text) {
+  const out = [];
+  for (const [re, under] of AGE_RANGES) for (const m of text.matchAll(re)) {
+    const a = +m[1], b = +m[2] - under;
+    if (a >= 10 && b <= 70 && a < b) out.push([a, b]);
+  }
+  return out;
+}
+
 // today: 한국 날짜 YYYYMMDD. stats: { unknownCodes: Set, fixedByName: 0, fixedByText: 0 } (선택)
 // 결과: { policy } 또는 신청이 끝나 뺄 정책이면 { drop: "closed" | "expired" }
 export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixedByName: 0, fixedByText: 0 } } = {}) {
@@ -289,6 +306,15 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
     else rent = oneOf(name) || rent;
   }
 
+  // 원문 나이가 코드와 어긋나는지 (코드가 '제한 없음'이거나 출생연도로 정했으면 비교하지 않아요)
+  let ageMismatch = false;
+  if (!birth && (minAge > 0 || maxAge < 99)) {
+    const ranges = textAgeRanges(`${name} ${expl} ${support} ${extra}`);
+    // 경계 1살 차이("45세 미만"인데 코드 45)는 같다고 보고, 범위가 여럿이면 합친 범위도 비교해요
+    if (ranges.length > 1) ranges.push([Math.min(...ranges.map((r) => r[0])), Math.max(...ranges.map((r) => r[1]))]);
+    ageMismatch = ranges.length > 0 && !ranges.some(([a, b]) => Math.abs(a - minAge) <= 1 && Math.abs(b - maxAge) <= 1);
+  }
+
   // 6) 온통청년 자격 코드
   let jobs = restricted(codes(p.jobCd), ANY.job, OTHER.job);
   let schools = restricted(codes(p.schoolCd), ANY.school, OTHER.school);
@@ -326,6 +352,7 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
     name,
     minAge, maxAge,
     ...(birth ? { birthNote: birth.note } : {}),
+    ...(ageMismatch ? { ageMismatch } : {}),
     nationwide,
     ...(nationwide ? {} : { zips }),
     regions: nationwide ? ["전국"] : sidos,
