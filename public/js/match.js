@@ -78,9 +78,12 @@
     }
 
     // 소득
+    // 연소득을 비워 두면(null) 빼지 않고 '확인 필요'로 남겨요
+    const knowIncome = user.income !== null && user.income !== undefined;
     if (p.maxIncome !== null && p.maxIncome !== undefined) {
-      if (user.income > p.maxIncome) return fail();
-      reasons.push(`연소득 ${p.maxIncome.toLocaleString()}만 원 이하 대상`); score += 1;
+      if (!knowIncome) warns.push(`연소득 ${p.maxIncome.toLocaleString()}만 원 이하인지 확인 필요`);
+      else if (user.income > p.maxIncome) return fail();
+      else { reasons.push(`연소득 ${p.maxIncome.toLocaleString()}만 원 이하 대상`); score += 1; }
     }
     if (p.medianPct) {
       const hh = Math.min(Math.max(user.hhSize || 1, 1), 6);
@@ -128,15 +131,25 @@
       reasons.push(`${TARGETS[hit].label} 대상`); score += 2;
     }
 
-    // 주거
+    // 주거 (사는 집을 고르지 않았으면 거르지 않고 '확인 필요'로 남겨요)
+    const house = user.housing || "";
     if (p.source) {
       if (p.rent) {
-        if (!p.rent.includes(user.housing)) return fail();
-        reasons.push(`${user.housing} 거주 청년 대상`); score += 1;
+        if (!house) warns.push(`${p.rent.join("·")} 거주 청년 대상이라 확인 필요`);
+        else if (!p.rent.includes(house)) return fail();
+        else { reasons.push(`${house} 거주 청년 대상`); score += 1; }
       }
-      if (p.needsNoHouse) { if (user.housing === "자가") return fail(); reasons.push("무주택 청년 대상"); }
-      if (p.needsLiveApart) { if (user.housing === "부모님집") return fail(); reasons.push("부모와 따로 사는 청년 대상"); }
-    } else if (!(p.housing || []).includes(user.housing)) return fail();
+      if (p.needsNoHouse) {
+        if (!house) warns.push("무주택 청년 대상이라 확인 필요");
+        else if (house === "자가") return fail();
+        else reasons.push("무주택 청년 대상");
+      }
+      if (p.needsLiveApart) {
+        if (!house) warns.push("부모와 따로 사는 청년 대상이라 확인 필요");
+        else if (house === "부모님집") return fail();
+        else reasons.push("부모와 따로 사는 청년 대상");
+      }
+    } else if (house && !(p.housing || []).includes(house)) return fail();
 
     // 행사·위원 모집·정보 제공처럼 직접 받는 혜택이 아닌 정책
     if (p.source && p.personal === false && !user.showAll) return { ok: false, onlyHidden: true, reasons, warns, score };

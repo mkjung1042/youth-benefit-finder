@@ -19,6 +19,8 @@
   let hiddenCount = 0;
   let lastCountKey = ""; // 같은 조건으로 다시 검색하면 숫자를 다시 움직이지 않아요
   let dataLabel = ""; // 결과 위에 보여줄 데이터 출처·기준일
+  let browseField = null; // 분야 타일로 둘러보는 중이면 그 분야 (조건 없이 그 분야 정책 전체)
+  const FIELD_NAMES = { "주거": "주거비", "취업": "취업·일자리", "창업": "창업", "교육": "교육·자기계발", "금융": "금융·생활비", "건강": "건강·마음", "문화": "문화·여가" };
 
   const $ = (id) => document.getElementById(id);
 
@@ -28,6 +30,8 @@
 
   // 화면에 보여줄 정책 원문: 맨 앞 기호·머리말과 짝 안 맞는 따옴표만 정리해요 (amount.js)
   const shown = (text) => (window.YbfAmount ? window.YbfAmount.cleanText(text) : String(text ?? ""));
+  // 화면에 보여줄 정책 이름: 맨 앞 [남구] 같은 꼬리표만 떼요 (원본 데이터는 그대로)
+  const nameOf = (p) => (window.YbfAmount ? window.YbfAmount.cleanName(p.name) : String(p.name ?? ""));
 
   function toast(msg) {
     const t = $("toast");
@@ -106,7 +110,7 @@
     const btn = e.target.closest(".persona-btn");
     if (!btn) return;
     const p = PERSONAS[btn.dataset.i];
-    writeForm({ hhSize: 1, hhIncome: null, school: "", marriage: "", interests: [], tags: [], showAll: false, sigungu: "", ...p });
+    writeForm({ hhSize: 1, hhIncome: null, school: "", marriage: "", housing: "", interests: [], tags: [], showAll: false, sigungu: "", ...p });
     document.querySelectorAll(".persona-btn").forEach((b) => b.classList.toggle("active", b === btn));
     search();
   });
@@ -115,9 +119,10 @@
   let REGIONS = null;
   function fillSigungu(sido, selected) {
     const list = (REGIONS && REGIONS.sigungu[sido]) || [];
-    $("sigungu").innerHTML = `<option value="">선택 안 함 (${esc(sido)} 전체)</option>` +
+    $("sigungu").innerHTML = `<option value="">${sido ? esc(sido) + " 전체" : "시·도 먼저 선택"}</option>` +
       list.map(([code, name]) => `<option value="${esc(code)}">${esc(name)}</option>`).join("");
     $("sigungu").value = list.some(([c]) => c === selected) ? selected : "";
+    $("sigungu").disabled = !sido;
   }
   $("region").addEventListener("change", () => fillSigungu($("region").value, ""));
   function picked(groupId) { return [...$(groupId).querySelectorAll(".pick.on")].map((b) => b.dataset.v); }
@@ -151,7 +156,7 @@
     if (u.income !== undefined && u.income !== null) $("income").value = u.income;
     if (u.region) { $("region").value = u.region; fillSigungu(u.region, u.sigungu || ""); }
     if (u.employment) $("employment").value = u.employment;
-    if (u.housing) $("housing").value = u.housing;
+    if ("housing" in u) $("housing").value = u.housing || "";
     if (u.hhSize) $("hh-size").value = String(Math.min(u.hhSize, 6));
     if ("hhIncome" in u) $("hh-income").value = u.hhIncome ?? "";
     if ("school" in u) $("school").value = u.school || "";
@@ -161,6 +166,7 @@
     if ("showAll" in u) $("show-all").checked = Boolean(u.showAll);
     checkIncomeUnit("income");
     checkIncomeUnit("hh-income");
+    if (typeof renderMoreNow === "function") renderMoreNow();
   }
 
   const PAGE_SIZE = 24;
@@ -184,7 +190,7 @@
     // 설명 줄: 금액 줄과 겹치는 앞부분은 빼고, 남는 게 없으면 줄을 숨겨요
     const rest = window.YbfAmount ? window.YbfAmount.benefitRest(p.benefit, amount) : shown(p.benefit);
     // AI가 꺼져 있으면 설명을 기다릴 필요가 없어서, 로딩 없이 바로 보여줘요
-    if (!aiEnabled() && !reasonCache.has(p.id)) reasonCache.set(p.id, fallbackReason(p));
+    if (!browseField && !aiEnabled() && !reasonCache.has(p.id)) reasonCache.set(p.id, fallbackReason(p));
     const reason = reasonCache.get(p.id);
     const fit = info.reasons.slice(0, 4).map((r) => `<li>${esc(r)}</li>`).join("");
     const warn = info.warns.slice(0, 2).map((w) => `<li>${esc(w)}</li>`).join("");
@@ -192,17 +198,17 @@
       <article class="card" data-id="${esc(p.id)}">
         <div class="card-top">
           <div class="badges"><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span>${deadlineBadge(p.deadline)}</div>
-          <h3>${esc(p.name)}</h3>
+          <h3>${esc(nameOf(p))}</h3>
           ${meta ? `<p class="card-meta">${esc(meta)}</p>` : ""}
         </div>
         ${amount ? `<p class="amount">${esc(amount)}</p>` : ""}
         ${rest ? `<p class="benefit">${esc(rest)}</p>` : ""}
-        <div class="why">
+        ${browseField ? "" : `<div class="why">
           <div class="why-title">왜 나에게 맞을까요?</div>
           ${fit ? `<ul class="fit">${fit}</ul>` : ""}
           ${reason === "" ? "" : `<div class="why-text${reason ? "" : " loading"}">${reason ? esc(reason) : "AI가 분석 중..."}</div>`}
           ${warn ? `<ul class="warn">${warn}</ul>` : ""}
-        </div>
+        </div>`}
         <div class="actions">
           <a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
           ${saveButton(p.id)}
@@ -257,10 +263,23 @@
     }, { threshold: 1 });
     io.observe(el);
   }
+  function browseSummaryHtml(n) {
+    return `<div class="summary-row"><div>
+        <p class="summary-title">${esc(FIELD_NAMES[browseField] || browseField)} 정책 <span class="nobr"><span class="count-num lime-hl">${n.toLocaleString()}</span>개</span></p>
+        <p class="summary-sub">지금 신청할 수 있는 정책을 마감일이 가까운 순서로 모았어요. <span class="nobr">나이·동네를 넣으면 <button type="button" class="text-btn" id="browse-to-find">나에게 맞는 것만</button> 골라드려요</span></p>
+        <p class="summary-source">${dataLabel ? esc(dataLabel) + " · " : ""}자격은 참고용이에요. 세부 요건은 신청 페이지에서 꼭 확인해 주세요.</p></div></div>`;
+  }
   function renderResults() {
     const list = currentMatches;
     currentFilter = "전체";
     shownCount = PAGE_SIZE;
+    $("result-area").hidden = false;
+    if (browseField) {
+      $("summary").innerHTML = browseSummaryHtml(list.length);
+      renderFilters();
+      renderCards();
+      return;
+    }
     $("summary").innerHTML = list.length
       ? summaryHtml(list.length)
       : `조건에 맞는 혜택을 찾지 못했어요<br><span class="empty">필요한 분야를 더 고르거나, 학력·혼인 같은 조건을 확인해 주세요.${hiddenCount ? ` 참여형 정책 ${hiddenCount}개는 숨겨져 있어요. <button type="button" class="text-btn" id="show-hidden">보기</button>` : ""}</span>`;
@@ -300,6 +319,7 @@
   }
 
   async function loadReasons(list) {
+    if (browseField) return;
     const todo = list.filter((p) => !reasonCache.has(p.id)).slice(0, 20);
     const fallback = () => todo.forEach((p) => setReason(p.id, fallbackReason(p)));
     if (!todo.length) return;
@@ -359,10 +379,10 @@
     if (!policy) return;
     chatPolicyId = id;
     $("chat-kicker").textContent = aiEnabled() ? "AI에게 더 물어보기" : "이 정책 더 물어보기";
-    $("chat-title").textContent = policy.name;
+    $("chat-title").textContent = nameOf(policy);
     $("chat-benefit").textContent = shown(policy.benefit);
     const log = chatLog(id);
-    if (!log.children.length) log.innerHTML = `<div class="a">안녕하세요! '${esc(policy.name)}'에 대해 궁금한 걸 물어보세요.</div>`;
+    if (!log.children.length) log.innerHTML = `<div class="a">안녕하세요! '${esc(nameOf(policy))}'에 대해 궁금한 걸 물어보세요.</div>`;
     $("chat-body").replaceChildren(log);
     $("chat-modal").hidden = false;
     document.body.style.overflow = "hidden";
@@ -394,7 +414,7 @@
     const scrollDown = () => { $("chat-body").scrollTop = $("chat-body").scrollHeight; };
     scrollDown();
 
-    if (!aiEnabled()) {
+    if (!aiEnabled() || !currentUser) {
       done(localAnswer(policy, question));
       return;
     }
@@ -457,7 +477,7 @@
     const list = loadSaved().map((id) => policies.find((p) => p.id === id)).filter(Boolean);
     $("saved-list").innerHTML = list.length
       ? list.map((p) => `<li class="saved-item" data-id="${esc(p.id)}">
-          <div><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span><b>${esc(p.name)}</b><p>${esc(shown(p.benefit))}</p></div>
+          <div><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span><b>${esc(nameOf(p))}</b><p>${esc(shown(p.benefit))}</p></div>
           <div class="saved-actions"><a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
           <button type="button" class="saved-remove">삭제</button></div></li>`).join("")
       : `<li class="saved-empty">아직 저장한 정책이 없어요. 결과 카드의 ☆ 관심 저장을 눌러 보세요.</li>`;
@@ -507,11 +527,11 @@
   $("summary").addEventListener("click", (e) => { if (e.target.closest("#share-btn")) copyShareLink(); });
   function applyUrlConditions() {
     const q = new URLSearchParams(location.search);
-    if (!q.has("age") || !q.has("income") || !q.has("region")) return false;
-    const age = parseInt(q.get("age"), 10), income = parseInt(q.get("income"), 10);
-    if (!Number.isInteger(age) || !Number.isInteger(income) || income < 0) return false;
+    if (!q.has("age") || !q.has("region")) return false;
+    const age = parseInt(q.get("age"), 10), income = q.has("income") ? parseInt(q.get("income"), 10) : null;
+    if (!Number.isInteger(age) || (income !== null && (!Number.isInteger(income) || income < 0))) return false;
     const inSelect = (id, v) => [...$(id).options].some((o) => o.value === v);
-    const u = { age, income, region: q.get("region"), sigungu: q.get("gu") || "", employment: q.get("job") || "재직", housing: q.get("house") || "월세",
+    const u = { age, income, region: q.get("region"), sigungu: q.get("gu") || "", employment: q.get("job") || "", housing: q.get("house") || "",
       hhSize: parseInt(q.get("hh"), 10) || 1, hhIncome: q.has("hhi") ? parseInt(q.get("hhi"), 10) : null,
       school: q.get("school") || "", marriage: q.get("mar") || "",
       interests: (q.get("need") || "").split(",").filter(Boolean), tags: (q.get("tag") || "").split(",").filter(Boolean), showAll: q.get("all") === "1" };
@@ -521,18 +541,57 @@
     return true;
   }
 
-  function search() {
-    const u = readForm();
-    if (u.age === null || Number.isNaN(u.age) || u.income === null || Number.isNaN(u.income)) {
-      toast("나이와 연소득을 입력해 주세요");
-      (u.age === null ? $("age") : $("income")).focus();
+  // 데이터 갱신이 하루 이틀 늦어져도, 오늘(한국 시간) 기준으로 마감이 지난 정책은 빼요
+  const isDated = (d) => /^\d{4}-\d{2}-\d{2}$/.test(d || "");
+  function openPolicies() {
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    return policies.filter((p) => !isDated(p.deadline) || p.deadline >= today);
+  }
+  // ===== 필수 칸: 비어 있으면 그 칸 바로 아래에 안내를 띄우고 그 칸으로 이동해요 =====
+  const REQUIRED = [
+    ["age", "나이를 입력해 주세요", (u) => u.age === null || Number.isNaN(u.age)],
+    ["region", "시·도를 골라 주세요", (u) => !u.region],
+    ["employment", "하는 일을 골라 주세요", (u) => !u.employment]
+  ];
+  function setFieldError(id, msg) {
+    const field = $(id);
+    let err = $(id + "-error");
+    if (!msg) {
+      field.removeAttribute("aria-invalid");
+      field.removeAttribute("aria-describedby");
+      if (err) err.remove();
       return;
     }
+    if (!err) {
+      err = document.createElement("p");
+      err.className = "field-error";
+      err.id = id + "-error";
+      field.insertAdjacentElement("afterend", err);
+    }
+    err.innerHTML = `<svg class="ic" aria-hidden="true"><use href="#i-alert"/></svg>${esc(msg)}`;
+    field.setAttribute("aria-invalid", "true");
+    field.setAttribute("aria-describedby", err.id);
+  }
+  REQUIRED.forEach(([id]) => ["input", "change"].forEach((ev) => $(id).addEventListener(ev, () => {
+    if ($(id).value.trim() !== "") setFieldError(id, "");
+  })));
+  function checkRequired(u) {
+    const bad = REQUIRED.filter(([id, msg, isBad]) => { const b = isBad(u); setFieldError(id, b ? msg : ""); return b; });
+    if (!bad.length) return true;
+    showTab("pick");
+    const first = $(bad[0][0]);
+    first.scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" });
+    first.focus({ preventScroll: true });
+    return false;
+  }
+  function search() {
+    const u = readForm();
+    if (!checkRequired(u)) return false;
+    if (Number.isNaN(u.income)) u.income = null;
+    if (Number.isNaN(u.hhIncome)) u.hhIncome = null;
+    browseField = null;
     currentUser = u;
-    // 데이터 갱신이 하루 이틀 늦어져도, 오늘 기준으로 마감이 지난 정책은 빼요
-    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
-    const open = policies.filter((p) => !/^\d{4}-\d{2}-\d{2}$/.test(p.deadline || "") || p.deadline >= today);
-    const { list, hidden } = window.YbfMatch.findMatches(u, open);
+    const { list, hidden } = window.YbfMatch.findMatches(u, openPolicies());
     currentMatches = list.map((x) => x.p);
     matchInfo = new Map(list.map((x) => [x.p.id, x.r]));
     hiddenCount = hidden;
@@ -540,10 +599,115 @@
     try { history.replaceState(null, "", shareUrl()); } catch (e) { /* file:// 등에서는 무시 */ }
     renderResults();
     $("result-area").scrollIntoView({ behavior: "smooth", block: "start" });
+    return true;
   }
   $("summary").addEventListener("click", (e) => {
     if (e.target.closest("#show-hidden")) { $("show-all").checked = true; search(); }
+    if (e.target.closest("#browse-to-find")) goFind();
   });
+
+  // ===== 분야 타일: 나이를 넣었으면 그 분야로 맞춤 검색, 아니면 그 분야 정책을 모아 보여줘요 =====
+  function browse(field) {
+    if ($("age").value.trim() !== "") {
+      setPicked("interests", [field]);
+      document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
+      if (search()) toast(`관심 분야를 '${FIELD_NAMES[field]}' 하나로 바꿔서 찾았어요`);
+      return;
+    }
+    browseField = field;
+    currentUser = null;
+    const list = openPolicies().filter((p) => p.interest === field && p.personal !== false);
+    list.sort((a, b) => (isDated(a.deadline) ? a.deadline : "9999").localeCompare(isDated(b.deadline) ? b.deadline : "9999"));
+    currentMatches = list;
+    matchInfo = new Map();
+    hiddenCount = 0;
+    reasonCache.clear();
+    try { history.replaceState(null, "", location.pathname); } catch (e) { /* file:// 등 */ }
+    renderResults();
+    $("result-area").scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+  $("field-tiles").addEventListener("click", (e) => {
+    const t = e.target.closest(".tile[data-field]");
+    if (t) browse(t.dataset.field);
+  });
+  function renderFieldCounts() {
+    const counts = {};
+    openPolicies().forEach((p) => { if (p.personal !== false) counts[p.interest] = (counts[p.interest] || 0) + 1; });
+    document.querySelectorAll("[data-count]").forEach((el) => { el.textContent = `정책 ${(counts[el.dataset.count] || 0).toLocaleString()}개`; });
+  }
+
+  // ===== 마감 임박 혜택: 실제 마감일이 가까운 순서로 4개 =====
+  function renderSoon() {
+    const list = openPolicies().filter((p) => p.personal !== false && isDated(p.deadline))
+      .sort((a, b) => a.deadline.localeCompare(b.deadline)).slice(0, 4);
+    $("soon").hidden = !list.length;
+    $("soon-list").innerHTML = list.map((p) => {
+      const meta = [p.org, regionLabel(p)].filter(Boolean).join(" · ");
+      const field = FIELD_NAMES[p.interest] || categoryOf(p).name;
+      return `<a class="soon-card" href="${esc(p.url)}" target="_blank" rel="noopener">
+          <span class="soon-top">${deadlineBadge(p.deadline)}<span class="cat">${esc(field)}</span></span>
+          <b class="soon-name">${esc(nameOf(p))}</b>
+          ${meta ? `<span class="soon-meta">${esc(meta)}</span>` : ""}
+          <span class="soon-foot"><span><svg class="ic" aria-hidden="true"><use href="#i-clock"/></svg>${p.deadline.replace(/-/g, ".")} 마감</span><span class="soon-go">신청 페이지<svg class="ic" aria-hidden="true"><use href="#i-arrow"/></svg></span></span>
+        </a>`;
+    }).join("");
+  }
+
+  // ===== 조건 카드: 탭 [조건 고르기 | 한 문장으로] =====
+  const TABS = { pick: ["tab-pick", "panel-pick"], smart: ["tab-smart", "panel-smart"] };
+  function showTab(name, focus) {
+    Object.entries(TABS).forEach(([k, [tab, panel]]) => {
+      const on = k === name;
+      $(tab).setAttribute("aria-selected", on);
+      $(tab).tabIndex = on ? 0 : -1;
+      $(panel).hidden = !on;
+    });
+    if (focus) $(TABS[name][0]).focus();
+  }
+  $("tab-pick").addEventListener("click", () => showTab("pick"));
+  $("tab-smart").addEventListener("click", () => { showTab("smart"); $("smart-input").focus(); });
+  document.querySelector(".tabs").addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    showTab($("tab-pick").getAttribute("aria-selected") === "true" ? "smart" : "pick", true);
+  });
+  function goFind() {
+    showTab("pick");
+    $("find").scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "start" });
+    $("age").focus({ preventScroll: true });
+  }
+  // 빠른 칩: 누르면 관심 분야에 그 분야를 넣어요
+  document.querySelector(".quick").addEventListener("click", (e) => {
+    const c = e.target.closest(".quick-chip");
+    if (!c) return;
+    const v = c.dataset.interest;
+    const now = picked("interests");
+    if (!now.includes(v)) setPicked("interests", [...now, v]);
+    document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
+    showTab("pick");
+    toast(`관심 분야에 '${FIELD_NAMES[v]}' 분야를 넣었어요`);
+  });
+  // 메뉴·띠 배너: 연봉 계산기는 '조건 더 넣기' 안에 있어요
+  document.addEventListener("click", (e) => {
+    const a = e.target.closest("[data-nav]");
+    if (!a) return;
+    e.preventDefault();
+    if (a.dataset.nav === "find") { goFind(); return; }
+    showTab("pick");
+    $("more-cond").open = true;
+    $("calc").scrollIntoView({ behavior: reduceMotion() ? "auto" : "smooth", block: "center" });
+    $("calc-amount").focus({ preventScroll: true });
+  });
+  // '조건 더 넣기'가 접혀 있어도 지금 어떤 값으로 찾는지 보여줘요
+  function renderMoreNow() {
+    const hs = $("housing").selectedOptions[0];
+    const parts = [hs && hs.value ? hs.textContent : "사는 집 선택 안 함", $("hh-size").value === "1" ? "혼자 살아요" : `가구 ${$("hh-size").selectedOptions[0].textContent}`,
+      $("income").value.trim() === "" ? "연소득 미입력" : `연소득 ${Number($("income").value).toLocaleString()}만 원`];
+    const extra = picked("tags").length + ["school", "marriage"].filter((id) => $(id).value).length + ($("hh-income").value.trim() ? 1 : 0);
+    $("more-now").textContent = parts.filter(Boolean).join(" · ") + (extra ? ` · 외 ${extra}개` : "");
+  }
+  ["input", "change"].forEach((ev) => $("form").addEventListener(ev, renderMoreNow));
+  $("tags").addEventListener("click", () => setTimeout(renderMoreNow));
 
   $("form").addEventListener("submit", (e) => { e.preventDefault(); search(); });
   $("form").addEventListener("change", () => {
@@ -619,7 +783,8 @@
         const data = await postApi({ mode: "parse", text });
         if (data && data.user && typeof data.user === "object" && Object.values(data.user).some((v) => v !== null)) {
           const u = data.user;
-          const ok = { region: [...$("region").options].map((o) => o.value), employment: [...$("employment").options].map((o) => o.value), housing: [...$("housing").options].map((o) => o.value) };
+          const opts = (id) => [...$(id).options].map((o) => o.value).filter(Boolean);
+          const ok = { region: opts("region"), employment: opts("employment"), housing: opts("housing") };
           parsed = {
             age: Number.isInteger(u.age) && u.age > 0 ? u.age : null,
             income: typeof u.income === "number" && u.income >= 0 ? Math.round(u.income) : null,
@@ -641,7 +806,7 @@
     document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
 
     if (parsed.age !== null) $("age").value = parsed.age;
-    if (parsed.region !== null) { $("region").value = parsed.region; fillSigungu(parsed.region, local.sigungu || ""); }
+    if (parsed.region && [...$("region").options].some((o) => o.value === parsed.region)) { $("region").value = parsed.region; fillSigungu(parsed.region, local.sigungu || ""); }
     if (local.school) $("school").value = local.school;
     if (local.marriage) $("marriage").value = local.marriage;
     if (parsed.income !== null) $("income").value = parsed.income;
@@ -658,16 +823,10 @@
     ].filter((v) => v !== null && v !== undefined);
     $("smart-result").textContent = (byAI ? "AI가 이렇게 이해했어요: " : "이렇게 이해했어요: ") + (known.join(" · ") || "조건을 찾지 못했어요");
 
-    const mustHave = missing.filter((k) => k === "age" || k === "income");
-    if (mustHave.length) {
-      toast(mustHave.map((k) => FIELD_LABELS[k]).join(", ") + "을(를) 아래에 입력해 주세요");
-      $("summary").innerHTML = "";
-      $("results").innerHTML = "";
-      $(mustHave[0]).focus();
-      return;
-    }
-    if (missing.length) toast(missing.map((k) => FIELD_LABELS[k]).join(", ") + "은(는) 기본값으로 두었어요. 아래에서 확인해 주세요");
-    search();
+    renderMoreNow();
+    REQUIRED.forEach(([id]) => { if ($(id).value.trim() !== "") setFieldError(id, ""); });
+    // 나이·시·도·하는 일 중 문장에서 못 찾은 칸은 조건 고르기에서 그 칸 아래에 안내해요
+    if (!search()) toast("문장에서 찾지 못한 조건이 있어요. 표시된 칸을 채워 주세요");
   }
 
   // ===== 연봉 계산기 =====
@@ -736,6 +895,7 @@
     document.querySelectorAll(".persona-btn").forEach((b) => b.classList.remove("active"));
     const how = type === "hour" ? `시급 ${won.toLocaleString()}원 × 하루 ${hours}시간 × 주 ${days}일 × 52주` : type === "month" ? `월급 ${won.toLocaleString()}원 × 12개월` : `연봉 ${won.toLocaleString()}원`;
     $("calc-result").textContent = `연 ${man.toLocaleString()}만 원 (${how}) → 연소득 칸에 넣었어요`;
+    renderMoreNow();
     toast("연소득에 입력했어요. 나머지 조건을 확인하고 검색하세요");
   }
   $("calc-btn").addEventListener("click", () => calcIncome());
@@ -790,6 +950,7 @@
       if (r.ok) { REGIONS = await r.json(); window.YbfMatch.setRegions(REGIONS); }
     } catch (e) { /* 시·군·구 없이 동작 */ }
     fillSigungu($("region").value, "");
+    renderMoreNow();
     try {
       // 온통청년 실제 데이터가 있으면 그걸 쓰고, 없으면 예시 데이터(15건)를 써요
       let live = null;
@@ -808,11 +969,16 @@
         $("data-source").textContent = "정책 데이터: 팀이 직접 정리한 예시 정책 15건";
         dataLabel = "예시 정책 15건";
       }
-      $("stat-policies").textContent = policies.length.toLocaleString();
+      if (live && Array.isArray(live.policies) && live.policies.length) $("stat-policies").textContent = policies.length.toLocaleString();
+      else $("data-chip-text").textContent = `예시 정책 ${policies.length.toLocaleString()}개`;
+      renderFieldCounts();
+      renderSoon();
       renderSavedCount();
       if (applyUrlConditions()) toast("공유받은 조건으로 찾았어요");
     } catch (err) {
       console.error(err);
+      $("data-chip").hidden = true;
+      $("result-area").hidden = false;
       $("summary").innerHTML = '<span class="empty">정책 데이터를 불러오지 못했어요. 로컬 서버(node server.js)로 열었는지 확인해 주세요.</span>';
     }
   }

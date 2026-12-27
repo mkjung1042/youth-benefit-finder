@@ -40,6 +40,18 @@
     --shadow-modal: 0 24px 60px rgba(23, 22, 43, .25);
     --backdrop: rgba(23, 22, 43, .5);
     --topbar-bg: rgba(255, 255, 255, .92);
+    /* 첫 화면 배경 */
+    --home-bg: #F4F3FE;
+    /* 분야 타일 파스텔 (배경 / 글자·아이콘). 타일과 첫 화면 꼬리표에만 써요. 카드 안은 회색 중립 그대로 */
+    --f-house-bg: #FFF3DC;   --f-house-ink: #8A5300;
+    --f-job-bg: #E8EEFF;     --f-job-ink: #2F45B8;
+    --f-startup-bg: #F1EAFF; --f-startup-ink: #6A35C2;
+    --f-edu-bg: #E3F5EC;     --f-edu-ink: #1C6B45;
+    --f-money-bg: #EEF8D8;   --f-money-ink: #4A6300;
+    --f-health-bg: #FCEAF2;  --f-health-ink: #A02D62;
+    --f-culture-bg: #E2F4F7; --f-culture-ink: #1B6676;
+    /* 일러스트가 없을 때 자리 */
+    --art-empty: #E6E5F0;
     --h1-font: 'Noto Sans KR', sans-serif;
   }
   * { box-sizing: border-box; }

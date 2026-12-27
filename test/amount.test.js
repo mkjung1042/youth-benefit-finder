@@ -118,3 +118,14 @@ test("금액 줄과 다르게 시작하면 설명은 그대로예요 (정리만)
   assert.equal(benefitRest("교육비 지원 및 월 20만원 지급", "월 20만원 지급"), "교육비 지원 및 월 20만원 지급");
   assert.equal(benefitRest("", "월 20만원"), "");
 });
+
+test("정책 이름 앞의 [남구] 같은 꼬리표는 화면에서만 떼요", () => {
+  const A = globalThis.YbfAmount;
+  assert.equal(A.cleanName("[남구] 증명사진 무료 지원"), "증명사진 무료 지원");
+  assert.equal(A.cleanName("  [무료강좌] [광주] 재테크 강좌"), "재테크 강좌");
+  assert.equal(A.cleanName("【고용노동부】 국민취업지원제도"), "국민취업지원제도");
+  // 가운데·끝의 대괄호는 그대로, 꼬리표뿐이면 원래 이름 그대로
+  assert.equal(A.cleanName("청년 [특별] 지원"), "청년 [특별] 지원");
+  assert.equal(A.cleanName("[남구]"), "[남구]");
+  assert.equal(A.cleanName(null), "");
+});

@@ -136,5 +136,12 @@
     return b.slice(i).replace(/^[\s,·.\-–:：/]+/, "").trim();
   }
 
-  globalThis.YbfAmount = { extractAmount, cleanText, benefitRest };
+  // 정책 이름 맨 앞의 [남구]·【고용노동부】 같은 꼬리표는 화면에서만 떼요 (지역·기관은 카드 아래 줄에 따로 보여줘요)
+  function cleanName(name) {
+    const raw = String(name ?? "").trim();
+    const out = raw.replace(/^(?:\s*(?:\[[^\]]{1,30}\]|【[^】]{1,30}】))+\s*/, "");
+    return out || raw;
+  }
+
+  globalThis.YbfAmount = { extractAmount, cleanText, benefitRest, cleanName };
 })();
