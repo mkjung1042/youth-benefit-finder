@@ -63,3 +63,44 @@ test("나에게 더 딱 맞는 정책이 먼저 나와요", () => {
   const { list } = M.findMatches(USER, [national, local]);
   assert.deepEqual(list.map((x) => x.p.id), ["local", "national"]);
 });
+
+test("연소득을 비워 두면 소득 조건은 빼지 않고 '확인 필요'로 남겨요", () => {
+  const r = M.check({ ...USER, income: null }, { ...POLICY, maxIncome: 3500 });
+  assert.equal(r.ok, true);
+  assert.equal(r.reasons.some((x) => /연소득/.test(x)), false);
+  assert.match(r.warns[0], /연소득 3,500만 원 이하인지 확인 필요/);
+  // 1인 가구 중위소득 조건도 소득을 모르면 확인 필요
+  const m = M.check({ ...USER, income: null }, { ...POLICY, medianPct: 60 });
+  assert.equal(m.ok, true);
+  assert.match(m.warns[0], /중위소득 60%/);
+  // 입력한 소득은 그대로 비교해요
+  assert.equal(ok({ income: 4000 }, { maxIncome: 3500 }), false);
+});
+
+test("사는 집을 비워 두면 주거 조건으로 거르지 않고 '확인 필요'로 남겨요", () => {
+  for (const p of [{ rent: ["월세"] }, { needsNoHouse: true }, { needsLiveApart: true }]) {
+    const r = M.check({ ...USER, housing: "" }, { ...POLICY, ...p });
+    assert.equal(r.ok, true, JSON.stringify(p));
+    assert.equal(r.reasons.some((x) => /거주 청년|무주택/.test(x)), false);
+    assert.equal(r.warns.length, 1);
+  }
+  // 고른 값은 그대로 걸러요
+  assert.equal(ok({ housing: "전세" }, { rent: ["월세"] }), false);
+  assert.equal(ok({ housing: "자가" }, { needsNoHouse: true }), false);
+  // 예전 예시 데이터(15건)도 비워 두면 주거로 거르지 않아요
+  const legacy = { id: "l", minAge: 19, maxAge: 39, regions: ["전국"], maxIncome: null, employment: ["재직"], housing: ["월세"] };
+  assert.equal(M.check({ ...USER, housing: "" }, legacy).ok, true);
+  assert.equal(M.check({ ...USER, housing: "자가" }, legacy).ok, false);
+});
+
+test("마감 빠른 순: 날짜가 있는 정책을 가까운 순으로, 상시·공고 확인은 뒤로 (같으면 잘 맞는 순 유지)", () => {
+  const list = [
+    { id: "a", deadline: "상시" },
+    { id: "b", deadline: "2027-03-01" },
+    { id: "c", deadline: "2026-12-31" },
+    { id: "d", deadline: "공고 확인" },
+    { id: "e", deadline: "2026-12-31" }
+  ];
+  assert.deepEqual(M.sortByDeadline(list).map((p) => p.id), ["c", "e", "b", "a", "d"]);
+  assert.deepEqual(list.map((p) => p.id), ["a", "b", "c", "d", "e"]); // 원래 목록은 그대로
+});
