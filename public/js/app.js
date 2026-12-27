@@ -17,6 +17,8 @@
   let currentMatches = [];
   let matchInfo = new Map(); // 정책 id → { reasons, warns, score }
   let hiddenCount = 0;
+  // 확인이 필요한 혜택: 자격은 맞지만 원문 대상이 입력한 조건으로 확인되지 않는 정책 (제목 숫자에는 넣지 않아요)
+  let checkMatches = [];
   let lastCountKey = ""; // 같은 조건으로 다시 검색하면 숫자를 다시 움직이지 않아요
   let dataLabel = ""; // 결과 위에 보여줄 데이터 출처·기준일
   let browseField = null; // 분야 타일로 둘러보는 중이면 그 분야 (조건 없이 그 분야 정책 전체)
@@ -414,6 +416,7 @@
       $("summary").innerHTML = browseSummaryHtml(list.length);
       renderFilters();
       renderCards();
+      renderCheckBox();
       renderNearMisses();
       return;
     }
@@ -423,6 +426,7 @@
     if (list.length) startCount(list.length);
     renderFilters();
     renderCards();
+    renderCheckBox();
     renderNearMisses();
   }
   function renderCards() {
@@ -441,6 +445,32 @@
     queueFloating();
   }
   $("more").addEventListener("click", () => { shownCount += PAGE_SIZE; renderCards(); });
+
+  // ---------- 확인이 필요한 혜택: 원문 대상 문장 한 줄과 함께 (접힌 상자) ----------
+  function renderCheckBox() {
+    const box = $("check-box");
+    const list = browseField ? [] : checkMatches;
+    box.hidden = !list.length;
+    box.open = false;
+    $("check-n").textContent = list.length.toLocaleString();
+    $("check-list").innerHTML = list.map(checkHtml).join("");
+  }
+  function checkHtml(p) {
+    const field = fieldOf(p);
+    const amount = window.YbfAmount ? window.YbfAmount.extractAmount(p) : null;
+    const detail = p.detailUrl && p.detailUrl !== p.url ? p.detailUrl : "";
+    return `
+      <article class="near-card" data-id="${esc(p.id)}">
+        <div class="card-badges">${deadlineBadge(p.deadline)}<span class="cat">${icon(FIELD_ICONS[field] || "i-sliders")}${esc(fieldLabel(field))}</span></div>
+        <h3>${esc(nameOf(p))}</h3>
+        ${amount ? `<p class="amount">${esc(amount)}</p>` : ""}
+        <p class="near-why check-why">${icon("i-info")}<span>${esc(window.YbfMatch.checkText(p.checkTarget))}</span></p>
+        <div class="near-actions">
+          <a class="text-link" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지<span class="sr-only"> (새 창)</span></a>
+          ${detail ? `<a class="text-link" href="${esc(detail)}" target="_blank" rel="noopener">자세히<span class="sr-only"> (온통청년 상세, 새 창)</span></a>` : ""}
+        </div>
+      </article>`;
+  }
 
   // ---------- 아깝게 빠진 혜택: 조건 하나만 달라서 빠진 정책 (최대 6개, 접힌 상자) ----------
   function renderNearMisses() {
@@ -886,8 +916,9 @@
     try { history.replaceState(null, "", shareUrl()); } catch (e) { /* file:// 등에서는 무시 */ }
     closeCondSheet(false);
     withSkeleton(() => {
-      const { list, hidden } = window.YbfMatch.findMatches(u, openPolicies());
+      const { list, toCheck, hidden } = window.YbfMatch.findMatches(u, openPolicies());
       currentMatches = list.map((x) => x.p);
+      checkMatches = toCheck.map((x) => x.p);
       matchInfo = new Map(list.map((x) => [x.p.id, x.r]));
       hiddenCount = hidden;
       reasonCache.clear();
@@ -962,6 +993,7 @@
       const list = openPolicies().filter((p) => p.interest === field && p.personal !== false);
       currentMatches = window.YbfMatch.sortByDeadline(list);
       matchInfo = new Map();
+      checkMatches = [];
       hiddenCount = 0;
       reasonCache.clear();
     });
