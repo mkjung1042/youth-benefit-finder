@@ -619,7 +619,8 @@
     const names = ["전체", ...FIELD_ORDER.filter((f) => counts[f])];
     // 분야 타일로 둘러볼 때는 한 분야뿐이고, 이미 마감 빠른 순이라 탭·정렬을 숨겨요
     const many = !browseField && currentMatches.length > 1;
-    $("filters").innerHTML = many && names.length > 2
+    // 분야가 하나뿐이어도 탭 줄을 그대로 보여줘요 (어느 결과에서든 탭 + 정렬이 한 줄로 같은 모양)
+    $("filters").innerHTML = many
       ? names.map((n) => `<button type="button" class="filter-chip${n === currentFilter ? " on" : ""}" data-cat="${esc(n)}" aria-pressed="${n === currentFilter}">${n === "전체" ? "" : icon(FIELD_ICONS[n])}${esc(n === "전체" ? "전체" : fieldLabel(n))} <b>${n === "전체" ? currentMatches.length : counts[n]}</b></button>`).join("")
       : "";
     $("sort").hidden = !many;
@@ -738,15 +739,26 @@
   function renderSavedList() {
     const list = loadSaved().map((id) => policies.find((p) => p.id === id)).filter(Boolean);
     $("saved-list").innerHTML = list.length
-      ? list.map((p) => `<li class="saved-item" data-id="${esc(p.id)}">
-          <div><span class="cat ${categoryOf(p).cls}">${categoryOf(p).name}</span><b>${esc(nameOf(p))}</b><p>${esc(shown(p.benefit))}</p></div>
-          <div class="saved-actions"><a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
-          <button type="button" class="saved-remove">삭제</button></div></li>`).join("")
+      ? list.map(savedItemHtml).join("")
       : `<li class="saved-empty">아직 저장한 정책이 없어요. 결과 카드의 ☆ 관심 저장을 눌러 보세요.</li>`;
     // 마감일 모두 캘린더에 추가: 지나지 않은 마감일만 (상시·공고 확인은 빼요)
     const dated = savedCalList(list);
     $("saved-tools").hidden = !dated.length;
     $("saved-cal-note").textContent = dated.length ? `마감일 있는 정책 ${dated.length}개 · 3일 전 알림` : "";
+  }
+  // 결과 카드와 같은 모양: D-day·분야 배지, 이름, 금액 줄, [신청 페이지] + 빼기 아이콘 버튼
+  function savedItemHtml(p) {
+    const field = fieldOf(p);
+    const amount = window.YbfAmount ? window.YbfAmount.extractAmount(p) : null;
+    const name = nameOf(p);
+    return `<li class="saved-item" data-id="${esc(p.id)}">
+          <div class="card-badges">${deadlineBadge(p.deadline)}<span class="cat">${icon(FIELD_ICONS[field] || "i-sliders")}${esc(fieldLabel(field))}</span></div>
+          <b>${esc(name)}</b>
+          ${amount ? `<p class="saved-amount">${esc(amount)}</p>` : `<p>${esc(shown(p.benefit))}</p>`}
+          <div class="card-actions">
+            <a class="apply-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지${icon("i-arrow")}</a>
+            <button type="button" class="saved-remove icon-btn" aria-label="${esc(name)} 관심 정책에서 빼기" title="관심 정책에서 빼기">${icon("i-trash")}</button>
+          </div></li>`;
   }
   function savedCalList(list) {
     const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);

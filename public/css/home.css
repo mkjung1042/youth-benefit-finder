@@ -449,3 +449,15 @@ body { overflow-x: clip; }
 .cal-all .ic { width: 16px; height: 16px; }
 .saved-tools-note { font-size: 13px; color: var(--muted); }
 @media (max-width: 640px) { .saved-tools { padding: 12px 20px; } }
+
+/* ---------- 관심 정책 창: 결과 카드와 같은 모양 ---------- */
+.saved-item { gap: 0; padding: 18px; border-radius: 16px; }
+.saved-item .card-badges { margin-bottom: 8px; }
+.saved-item b { margin-top: 0; font-size: 17px; font-weight: 700; line-height: 1.45; word-break: keep-all; }
+.saved-item p { margin: 6px 0 0; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.saved-item .saved-amount { font-size: 15px; font-weight: 700; color: var(--ink); }
+.saved-item .card-actions { padding-top: 14px; }
+.saved-remove.icon-btn { flex: none; display: grid; place-items: center; width: 46px; min-height: 46px; padding: 0; border: 1px solid var(--line); border-radius: 12px; background: var(--card); color: var(--muted); cursor: pointer; }
+.saved-remove.icon-btn .ic { width: 20px; height: 20px; }
+.saved-remove.icon-btn:hover { border-color: var(--urgent); color: var(--urgent); }
+.saved-remove.icon-btn:focus-visible { outline: 2px solid var(--brand); outline-offset: 2px; }
