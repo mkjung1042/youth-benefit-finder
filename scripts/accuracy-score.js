@@ -4,14 +4,17 @@
 //            정책은 tmp/youth-all.json(온통청년 원본)에서 다시 만들어요. 없으면 node scripts/fetch-policies.js
 // - 사람 판단에는 맞음 / 안 맞음 (O / X도 돼요)을 적어요. "모름"은 판단 보류로 따로 세요.
 // - 빈칸이 하나라도 있으면 결과를 쓰지 않고 몇 개 남았는지만 알려 줘요.
-// 사용: node scripts/accuracy-score.js [--rematch]
+// 사용: node scripts/accuracy-score.js [--rematch] [--in holdout.csv] [--out result-holdout.md]
+//   --in: docs/accuracy/ 아래 표본 파일 (기본 sample.csv), --out: 결과 파일 이름 (기본 result-v1.md, --rematch면 result-v2.md)
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
 
 const REMATCH = process.argv.includes("--rematch");
+const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
+const IN = arg("--in", "sample.csv");
 
 const DIR = new URL("../docs/accuracy/", import.meta.url);
-const SRC = new URL("sample.csv", DIR);
-if (!existsSync(SRC)) { console.log("❌ docs/accuracy/sample.csv가 없어요. node scripts/accuracy-sample.js 로 먼저 만들어 주세요"); process.exit(1); }
+const SRC = new URL(IN, DIR);
+if (!existsSync(SRC)) { console.log(`❌ docs/accuracy/${IN}가 없어요. node scripts/accuracy-sample.js 로 먼저 만들어 주세요`); process.exit(1); }
 
 // 엑셀에서 저장하면 UTF-8 대신 EUC-KR(CP949)로 바뀔 수 있어서 둘 다 읽어요
 function decode(buf) {
@@ -44,7 +47,7 @@ function parseCsv(text) {
 const [head, ...body] = parseCsv(decode(readFileSync(SRC)).replace(/^\uFEFF/, ""));
 const col = (name) => {
   const i = head.findIndex((h) => h.trim() === name);
-  if (i < 0) { console.log(`❌ sample.csv에 "${name}" 열이 없어요`); process.exit(1); }
+  if (i < 0) { console.log(`❌ ${IN}에 "${name}" 열이 없어요`); process.exit(1); }
   return i;
 };
 const C = { no: col("번호"), person: col("인물"), name: col("정책 이름"), prog: col("프로그램 판단"), why: col("프로그램이 든 이유"), human: col("사람 판단"), memo: col("메모"), url: col("온통청년 상세 주소") };
@@ -138,11 +141,14 @@ const fmt = {
   wrong: (s) => `${s.wrongShown.length} / ${s.progYes.length} (${pct(s.wrongShown.length, s.progYes.length)})`,
   miss: (s) => `${s.missed.length} / ${s.progNo.length} (${pct(s.missed.length, s.progNo.length)})`
 };
-const NOTE = "> 표본은 맞음·안 맞음을 20쌍씩 같은 수로 뽑았어요. 그래서 정확도는 전체 매칭 결과의 비율이 아니라, 두 판단 각각이 얼마나 믿을 만한지를 보는 숫자예요.";
+const yes = rows.filter((r) => r.prog === "맞음").length, no = rows.length - yes;
+const NOTE = yes && no
+  ? `> 표본은 맞음 ${yes}쌍·안 맞음 ${no}쌍을 따로 뽑았어요. 그래서 정확도는 전체 매칭 결과의 비율이 아니라, 두 판단 각각이 얼마나 믿을 만한지를 보는 숫자예요.`
+  : `> 표본은 프로그램 판단이 '${yes ? "맞음" : "안 맞음"}'인 쌍만 뽑았어요 (${rows.length}쌍). ${yes ? "정확도는 '보여 준 정책 중 진짜 해당하는 비율'이에요." : ""}`;
 
 const md = [];
 if (!REMATCH) {
-  md.push("# 매칭 정확도 결과", "");
+  md.push(IN === "sample.csv" ? "# 매칭 정확도 결과" : `# 매칭 정확도 결과 (${IN})`, "");
   md.push(`표본 ${rows.length}쌍(프로그램 판단 맞음 ${rows.filter((r) => r.prog === "맞음").length} · 안 맞음 ${rows.filter((r) => r.prog === "안 맞음").length})을 사람이 원문 자격과 비교해 판단했어요.`);
   md.push(`판단 보류(모름) ${v1.held.length}쌍은 계산에서 뺐어요.`, "");
   md.push("| 항목 | 값 |", "|---|---|");
@@ -166,7 +172,7 @@ if (!REMATCH) {
   table(md, "놓친 정책", v2.missed, ["why", "memo"]);
   if (v2.held.length) table(md, "판단 보류", v2.held, ["before", "why", "memo"]);
 }
-const OUT = REMATCH ? "result-v2.md" : "result-v1.md";
+const OUT = arg("--out", REMATCH ? "result-v2.md" : "result-v1.md");
 writeFileSync(new URL(OUT, DIR), md.join("\n"));
 const s = REMATCH ? v2 : v1;
 console.log(`✅ docs/accuracy/${OUT}: 정확도 ${pct(s.agree.length, s.judged.length)}, 잘못 보여 준 수 ${s.wrongShown.length}, 놓친 수 ${s.missed.length}, 보류 ${s.held.length}`);
