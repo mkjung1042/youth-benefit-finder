@@ -30,7 +30,10 @@
     "가족돌봄": { ok: (u) => (u.tags || []).includes("가족돌봄"), label: "가족을 돌보는 청년" },
     "자립준비": { ok: (u) => (u.tags || []).includes("자립준비"), label: "자립준비청년" },
     "농어업": { ok: (u) => (u.tags || []).includes("농업인") || ["농업", "창업준비"].includes(u.job), label: "농어업 종사·준비 청년" },
-    "사업자": { ok: (u) => ["자영업", "창업준비"].includes(u.job), label: "사업자·창업 청년" }
+    "사업자": { ok: (u) => ["자영업", "창업준비"].includes(u.job), label: "사업자·창업 청년" },
+    // 정책 설명 문장에서 읽은 대상
+    "주거취약": { ok: (u) => (u.tags || []).includes("주거취약"), label: "고시원·쪽방 등 주거취약 청년" },
+    "고립은둔": { ok: (u) => (u.tags || []).includes("고립은둔"), label: "고립·은둔 청년" }
   };
   const SCHOOL_LABEL = { "0049001": "고졸 미만", "0049002": "고등학생", "0049003": "고졸 예정자", "0049004": "고졸자", "0049005": "대학생", "0049006": "대학 졸업예정자", "0049007": "대학 졸업자", "0049008": "대학원생" };
 
@@ -64,7 +67,12 @@
     if (p.interest && (user.interests || []).length && !user.interests.includes(p.interest)) fail({ key: "interest", need: p.interest });
 
     // 나이
-    if (user.age < p.minAge || user.age > p.maxAge) fail({ key: "age", min: p.minAge, max: p.maxAge, age: user.age, young: user.age < p.minAge });
+    // 출생연도로 정한 나이("2009년생 이후")는 이유도 출생연도로 써요
+    const birth = p.birthNote ? `${p.birthNote}${/(년생|까지)$/.test(p.birthNote) ? "" : " 출생자"} 대상` : "";
+    if (user.age < p.minAge || user.age > p.maxAge) fail({ key: "age", min: p.minAge, max: p.maxAge, age: user.age, young: user.age < p.minAge, ...(birth ? { birth } : {}) });
+    else if (birth) reasons.push(birth);
+    // 온통청년 나이 코드가 원문과 어긋나는 정책은 나이를 이유로 들지 않아요
+    else if (p.ageMismatch) warns.push("나이 기준은 공고에서 확인 필요");
     else if (p.maxAge < 99) reasons.push(`만 ${p.minAge}~${p.maxAge}세 대상`);
     else if (p.minAge > 0) reasons.push(`만 ${p.minAge}세 이상 대상`);
 
@@ -157,18 +165,32 @@
       }
     } else if (house && !(p.housing || []).includes(house)) fail({ key: "rent", need: p.housing || [] });
 
+    // 1인 가구 대상 (원문 대상 문장에서 읽어요)
+    if (p.singleOnly) {
+      if ((user.hhSize || 1) !== 1) fail({ key: "hh1" });
+      else { reasons.push("1인 가구 대상"); score += 1; }
+    }
+
+    // 재학생 참여 제한 (졸업예정자는 괜찮아요)
+    if (p.noStudents && isStudent(user)) fail({ key: "student" });
+
     // 행사·위원 모집·정보 제공처럼 직접 받는 혜택이 아닌 정책
     const hidden = Boolean(p.source && p.personal === false && !user.showAll);
     return { fails, reasons, warns, score, hidden };
   }
 
-  // 결과: { ok, reasons(맞는 조건), warns(직접 확인할 것), score(나에게 얼마나 딱 맞는지), onlyHidden }
+  const isStudent = (u) => ["고등학생", "대학 재학", "대학원"].includes(u.school) || (u.job === "학생" && !["대학 졸업예정", "고졸 예정"].includes(u.school));
+
+  // 결과: { ok, level, reasons(맞는 조건), warns(직접 확인할 것), score(나에게 얼마나 딱 맞는지), onlyHidden }
+  // level: "ok" 맞음 / "check" 확인 필요(원문 대상이 입력한 조건으로 확인되지 않음, checkTarget) / "no" 안 맞음·숨김
   function check(user, p) {
     const e = evaluate(user, p);
-    if (e.fails.length) return { ok: false, reasons: e.reasons, warns: e.warns, score: e.score };
-    if (e.hidden) return { ok: false, onlyHidden: true, reasons: e.reasons, warns: e.warns, score: e.score };
-    return { ok: true, reasons: e.reasons, warns: e.warns, score: e.score };
+    if (e.fails.length) return { ok: false, level: "no", reasons: e.reasons, warns: e.warns, score: e.score };
+    if (e.hidden) return { ok: false, level: "no", onlyHidden: true, reasons: e.reasons, warns: e.warns, score: e.score };
+    return { ok: true, level: p.checkTarget ? "check" : "ok", reasons: e.reasons, warns: e.warns, score: e.score };
   }
+  // 확인이 필요한 혜택 카드의 한 줄
+  function checkText(target) { return `대상: ${target} — 해당하면 신청할 수 있어요`; }
 
   // 빠진 조건 목록: 이 정책에서 안 맞는 조건을 모두 돌려줘요 (맞으면 빈 목록)
   function missedConditions(user, p) { return evaluate(user, p).fails; }
@@ -221,16 +243,19 @@
     switch (m.key) {
       case "income": return `연소득 기준(${won(m.max)}만 원)보다 ${won(m.income - m.max)}만 원 많아요`;
       case "median": return `가구 소득이 중위소득 ${m.pct}%(${m.hh}인 가구 월 ${won(m.limit / 10000)}만 원)보다 월 ${won((m.monthly - m.limit) / 10000)}만 원 많아요`;
-      case "age": return m.young ? `만 ${m.min}세부터예요. ${m.min - m.age === 1 ? "내년에" : `${m.min - m.age}년 뒤에`} 해당돼요` : `만 ${m.max}세까지예요`;
+      case "age": if (m.birth) return `${m.birth}이에요`;
+        return m.young ? `만 ${m.min}세부터예요. ${m.min - m.age === 1 ? "내년에" : `${m.min - m.age}년 뒤에`} 해당돼요` : `만 ${m.max}세까지예요`;
       case "interest": { const n = names[m.need] || m.need; return `관심 분야에 '${n}'${objJosa(n)} 넣으면 보여요`; }
       case "job": return `${m.need.join("·")} 대상이에요`;
       case "school": return `${m.need.join("·")} 대상이에요${m.school ? "" : " (학력을 고르면 확인할 수 있어요)"}`;
       case "marriage": return `${m.need === "기혼" ? "신혼부부·기혼" : "미혼"} 청년 대상이에요${m.marriage ? "" : " (혼인 칸을 고르면 확인할 수 있어요)"}`;
       case "tag": return `'${m.need[0] || "특화 대상"}'에 해당하면 받을 수 있어요`;
-      case "target": return `${m.need[0] || "특정 청년"} 대상이에요`;
+      case "target": return `'${m.need[0] || "특정 청년"}'에 해당하면 받을 수 있어요`;
       case "rent": return `${m.need.join("·")} 거주 청년 대상이에요`;
       case "noHouse": return "무주택 청년 대상이에요";
       case "liveApart": return "부모와 따로 사는 청년 대상이에요";
+      case "student": return "재학생은 참여할 수 없어요";
+      case "hh1": return "1인 가구 대상이에요";
       default: return "다른 지역 정책이에요";
     }
   }
@@ -246,15 +271,17 @@
     });
   }
   // 조건에 맞는 정책을 '나에게 딱 맞는 순서'로 돌려줘요
+  // list: 맞음, toCheck: 확인 필요 (제목 숫자는 맞음만 세요)
   function findMatches(user, policies) {
-    const hits = [];
+    const hits = [], toCheck = [];
     let hidden = 0;
     for (const p of policies) {
       const r = check(user, p);
-      if (r.ok) hits.push({ p, r });
+      if (r.level === "ok") hits.push({ p, r });
+      else if (r.level === "check") toCheck.push({ p, r });
       else if (r.onlyHidden) hidden++;
     }
-    return { list: sortResults(hits), hidden };
+    return { list: sortResults(hits), toCheck: sortResults(toCheck), hidden };
   }
 
   // 마감 빠른 순: 날짜가 있는 정책을 가까운 순으로, 상시·공고 확인은 뒤로. 같은 날짜는 원래(잘 맞는) 순서를 지켜요
@@ -263,5 +290,5 @@
     return list.map((p, i) => [p, i]).sort((x, y) => key(x[0]).localeCompare(key(y[0])) || x[1] - y[1]).map(([p]) => p);
   }
 
-  globalThis.YbfMatch = { MEDIAN_2026, JOBS, SCHOOLS, TAGS, setRegions, sigunguName, check, findMatches, sortByDeadline, missedConditions, findNearMisses, missText };
+  globalThis.YbfMatch = { MEDIAN_2026, JOBS, SCHOOLS, TAGS, setRegions, sigunguName, check, checkText, findMatches, sortByDeadline, missedConditions, findNearMisses, missText };
 })();
