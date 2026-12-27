@@ -24,17 +24,19 @@
 .data-chip { display: inline-flex; align-items: center; gap: 6px; margin: 0 0 20px; padding: 6px 14px 6px 12px; border-radius: 999px; background: var(--card); border: 1px solid var(--line); font-size: 14px; font-weight: 500; color: var(--ink-2); }
 .data-chip .ic { color: var(--brand); }
 .data-chip b { color: var(--ink); font-weight: 900; font-variant-numeric: tabular-nums; }
-.home-hero h1 { margin: 0; font-size: clamp(32px, 4.6vw, 56px); line-height: 1.24; font-weight: 900; letter-spacing: -0.035em; color: var(--ink); word-break: keep-all; }
+.home-hero h1 { margin: 0; font-size: clamp(32px, 4.6vw, 56px); line-height: 1.24; font-weight: 900; letter-spacing: -0.035em; color: var(--ink); word-break: keep-all; text-wrap: balance; }
 .home-hero .hl { color: var(--ink); font-weight: 900; background: linear-gradient(transparent 74%, var(--lime) 74%, var(--lime) 90%, transparent 90%); padding: 0 .04em; }
 .hero-lead { margin: 18px 0 0; font-size: 18px; line-height: 1.65; color: var(--ink-2); word-break: keep-all; }
 
-/* 일러스트: public/img/hero.png. 파일이 없으면 회색 자리만 보여요 */
-.hero-art { position: relative; aspect-ratio: 16 / 11; max-height: 300px; width: 100%; }
-.hero-img { position: absolute; inset: 0; border-radius: 28px; background: var(--art-empty) url("../img/hero.png") center / contain no-repeat; }
-.float-tag { position: absolute; display: inline-flex; align-items: center; gap: 6px; padding: 9px 16px 9px 12px; border-radius: 999px; font-size: 15px; font-weight: 700; box-shadow: var(--shadow); white-space: nowrap; }
-.float-tag.t-house { top: 12%; left: -18px; background: var(--f-house-bg); color: var(--f-house-ink); }
-.float-tag.t-job { top: 42%; right: -14px; background: var(--f-job-bg); color: var(--f-job-ink); }
-.float-tag.t-money { bottom: 10%; left: 14%; background: var(--f-money-bg); color: var(--f-money-ink); }
+/* 일러스트: img/hero.webp(기본) → hero.jpg(대체), 1280×794.
+   그림 배경(#F3F1FE 안팎)이 첫 화면 배경과 같아서 상자 없이 얹고, 아래쪽은 살짝 흐리게·나머지 가장자리는 아주 얇게 풀어요 */
+.hero-art { display: block; width: 100%; }
+.hero-art img {
+  display: block; width: 100%; height: auto;
+  --fade: linear-gradient(to bottom, transparent 0, #000 5%, #000 70%, transparent 100%), linear-gradient(to right, transparent 0, #000 5%, #000 95%, transparent 100%);
+  -webkit-mask-image: var(--fade); -webkit-mask-composite: source-in;
+  mask-image: var(--fade); mask-composite: intersect;
+}
 
 /* ---------- 조건 카드 ---------- */
 .cond-card { margin-top: 32px; background: var(--card); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 16px 40px rgba(23, 22, 43, .08); overflow: hidden; scroll-margin-top: 84px; }
@@ -156,11 +158,8 @@
   .home-hero { padding: 24px 0 28px; }
   .hero-grid { grid-template-columns: 1fr; gap: 22px; }
   .hero-lead { font-size: 16px; }
-  .hero-art { aspect-ratio: auto; height: 168px; max-width: 520px; margin: 0 auto; }
-  .hero-img { border-radius: 22px; }
-  .float-tag { font-size: 13px; padding: 7px 12px 7px 10px; }
-  .float-tag.t-house { left: 4px; top: 8%; }
-  .float-tag.t-job { right: 4px; }
+  /* 문장 아래, 화면 폭 끝까지 */
+  .hero-art { width: auto; margin: 0 -20px; }
   .cond-card { margin-top: 24px; border-radius: 24px; scroll-margin-top: 120px; }
   .tabs { padding: 0 8px; }
   .tabs [role="tab"] { flex: 1; justify-content: center; font-size: 15px; padding: 16px 6px 13px; }
@@ -192,7 +191,14 @@
   .banner-ic { width: 44px; height: 44px; }
   .banner-go { width: 100%; justify-content: center; }
 }
-@media (max-width: 380px) {
+/* 휴대폰: 그림을 낮게(최대 160px) 줄여서 첫 화면에 조건 카드 윗부분이 보이게 */
+@media (max-width: 640px) {
+  .hero-grid { gap: 14px; }
+  .hero-art img { width: auto; max-width: 100%; height: 160px; margin: 0 auto; }
+  .home-hero h1 { font-size: 30px; }
+  .cond-card { margin-top: 16px; }
+}
+@media (max-width: 340px) {
   .cond-card .grid.g4 { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {

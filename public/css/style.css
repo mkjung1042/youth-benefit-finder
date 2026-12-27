@@ -50,8 +50,6 @@
     --f-money-bg: #EEF8D8;   --f-money-ink: #4A6300;
     --f-health-bg: #FCEAF2;  --f-health-ink: #A02D62;
     --f-culture-bg: #E2F4F7; --f-culture-ink: #1B6676;
-    /* 일러스트가 없을 때 자리 */
-    --art-empty: #E6E5F0;
     --h1-font: 'Noto Sans KR', sans-serif;
   }
   * { box-sizing: border-box; }
