@@ -58,6 +58,6 @@ const server = createServer(async (req, res) => {
 
 const PORT = Number(process.env.PORT) || 3000;
 server.listen(PORT, () => {
-  console.log(`청년혜택 찾기: http://localhost:${PORT}`);
+  console.log(`혜택zip: http://localhost:${PORT}`);
   console.log(process.env.GEMINI_API_KEY ? "AI: Gemini 연결됨 (서버 환경변수)" : "AI: 꺼짐 (규칙 기반). .env 에 GEMINI_API_KEY 를 넣으면 켜져요.");
 });

@@ -1206,7 +1206,7 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("chat-modal").hidden) closeChat(); });
 
   function refreshAiStatus() {
-    console.info("[청년혜택 찾기] " + (aiOn ? "AI 연결됨 (서버)" : "규칙 기반 모드"));
+    console.info("[혜택zip] " + (aiOn ? "AI 연결됨 (서버)" : "규칙 기반 모드"));
     $("smart-title").innerHTML = aiOn ? '<span class="ai">AI</span>에게 한 문장으로 말해보세요' : "한 문장으로 말해보세요";
   }
 
