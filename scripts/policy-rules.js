@@ -276,10 +276,17 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
   const lclsf = clean(p.lclsfNm), mclsf = clean(p.mclsfNm);
   const needsNoHouse = /무주택/.test(text);
   const needsLiveApart = /부모(님)?\s*(와|과|로부터)?\s*(따로|별도|떨어져)|세대\s*분리|독립\s*(거주|가구|세대)/.test(text);
-  let rent = null; // 월세·전세 정책만 좁혀요
-  if (/주거/.test(lclsf) || /전월세/.test(mclsf)) {
-    const m = /월세/.test(text), j = /전세/.test(text);
-    if (m !== j) rent = m ? ["월세"] : ["전세"];
+  // 월세·전세 정책만 좁혀요. '전월세'는 둘 다라서 빼고 세요('전월세'에는 '전세'라는 글자가 없어서 월세로만 읽히던 문제)
+  // 교육·상담·예방처럼 누구나 듣는 사업은 좁히지 않아요
+  let rent = null;
+  const BOTH = /전월세|전\s*[·ㆍ/,]\s*월세|(?<![가-힣])전\s+월세/g; // "희망충전 월세"는 아니에요
+  const noBoth = (s) => s.replace(BOTH, "");
+  const oneOf = (s) => { const m = /월세/.test(s), j = /전세/.test(s); return m !== j ? (m ? ["월세"] : ["전세"]) : null; };
+  if (!/교육|상담|예방|정보|안내|박람회/.test(name)) {
+    if (/주거/.test(lclsf) || /전월세/.test(mclsf)) rent = oneOf(noBoth(text));
+    // 이름에 월세·전세 중 하나만 있으면 이름을 따라요 (본문에 '전세대출보증'처럼 다른 쪽이 나와도)
+    if (new RegExp(BOTH.source).test(name)) rent = null; // 이름이 전월세면 둘 다
+    else rent = oneOf(name) || rent;
   }
 
   // 6) 온통청년 자격 코드

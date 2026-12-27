@@ -144,3 +144,18 @@ test("원인 ④ 시스템 구축·시설 건립처럼 신청할 수 없는 사�
   assert.equal(build({ plcyNm: "청년쉐어하우스 조성 및 운영" }).personal, true);
   assert.equal(build({ plcyNm: "청년 일자리 플랫폼 운영" }).personal, true);
 });
+
+test("원인 ⑤ 이름에 '월세'·'전세'가 있는 주거 정책은 그 주거 형태 조건을 걸어요", () => {
+  // 본문에 '전세대출보증'이 나와도 이름이 월세대출이면 월세
+  assert.deepEqual(build({ plcyNm: "주거안정월세대출", lclsfNm: "주거", mclsfNm: "전월세 및 주거급여 지원", plcySprtCn: "담보별 대출한도: 한국주택금융공사 전세대출보증" }).rent, ["월세"]);
+  assert.deepEqual(build({ plcyNm: "청년 전세자금 대출이자 지원", lclsfNm: "주거", plcySprtCn: "월세 거주자는 별도 사업" }).rent, ["전세"]);
+  // 주거 분류가 아니어도 이름이 월세 지원이면 월세
+  assert.deepEqual(build({ plcyNm: "청년 월세 한시 특별지원" }).rent, ["월세"]);
+  // 전월세는 둘 다, 교육·상담은 누구나
+  assert.equal(build({ plcyNm: "청년 전월세 보증금 이자 지원", lclsfNm: "주거" }).rent, null);
+  assert.equal(build({ plcyNm: "전세피해 예방 교육", lclsfNm: "주거" }).rent, null);
+  // 이름이 전월세면 본문에 전세만 나와도 둘 다
+  assert.equal(build({ plcyNm: "청년 전월세 임차보증금 대출이자 지원", lclsfNm: "주거", plcySprtCn: "전세자금 대출 이자 지원" }).rent, null);
+  // '희망충전 월세'의 '전 월세'는 전월세가 아니에요
+  assert.deepEqual(build({ plcyNm: "제주 청년 희망충전 월세 지원", lclsfNm: "주거" }).rent, ["월세"]);
+});
