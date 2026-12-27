@@ -1,7 +1,7 @@
 @echo off
 chcp 65001 >nul
 setlocal
-title 청년혜택 찾기 - local server
+title 혜택zip - local server
 cd /d "%~dp0"
 where node >nul 2>&1
 if errorlevel 1 goto :nonode

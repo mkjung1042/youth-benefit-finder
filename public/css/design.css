@@ -7,8 +7,9 @@ main.wrap { max-width: 1180px; }
 
 .topbar { position: sticky; top: 0; z-index: 40; background: var(--topbar-bg); border-bottom: 1px solid var(--line); backdrop-filter: saturate(160%) blur(12px); }
 .topbar-in { max-width: 1180px; margin: 0 auto; padding: 0 20px; height: 64px; display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.brand { display: flex; align-items: center; gap: 10px; color: var(--ink); text-decoration: none; font-weight: 900; font-size: 18px; letter-spacing: -0.01em; }
-.brand-mark { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--brand); color: var(--on-brand); font-size: 16px; }
+.brand { display: flex; align-items: center; gap: 8px; color: var(--ink); text-decoration: none; font-weight: 800; font-size: 19px; letter-spacing: -0.01em; }
+.brand-logo { flex: none; width: 32px; height: 32px; display: block; }
+.brand b { color: var(--brand); font-weight: 900; } /* "혜택" + 인디고 "zip" */
 .topbar-actions { display: flex; gap: 8px; align-items: center; }
 .topbar .saved-open { background: transparent; border: 1px solid var(--line); color: var(--ink); }
 .topbar .saved-open span { color: var(--brand); }
