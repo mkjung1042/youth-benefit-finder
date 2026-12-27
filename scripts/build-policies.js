@@ -12,7 +12,7 @@ const raw = JSON.parse(readFileSync(SRC, "utf8"));
 
 const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, ""); // 한국 날짜
 
-const stats = { unknownCodes: new Set(), fixedByName: 0 };
+const stats = { unknownCodes: new Set(), fixedByName: 0, fixedByText: 0 };
 let dropped = { closed: 0, expired: 0, duplicate: 0 };
 const out = [];
 for (const p of raw.policies) {
@@ -56,5 +56,5 @@ if (process.env.GITHUB_STEP_SUMMARY) {
 const size = (JSON.stringify(out).length / 1024 / 1024).toFixed(2);
 console.log(`✅ ${out.length}건 → public/data/policies-live.json (${size}MB), 지역표 → public/data/regions.json`);
 console.log(`   빠진 정책: 마감 ${dropped.closed}건, 기간 지남 ${dropped.expired}건, 중복 ${dropped.duplicate}건`);
-console.log(`   이름으로 지역을 바로잡은 정책: ${stats.fixedByName}건`);
+console.log(`   지역을 바로잡은 정책: 이름으로 ${stats.fixedByName}건, 본문으로 ${stats.fixedByText}건`);
 if (stats.unknownCodes.size) console.log(`   ⚠ 지역표에 없는 코드: ${[...stats.unknownCodes].join(", ")} → scripts/regions.js 에 추가해 주세요`);

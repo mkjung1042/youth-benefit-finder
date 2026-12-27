@@ -46,7 +46,50 @@ function regionFromName(name) {
   for (const [k, v] of NAME_TO_CODES) if (new RegExp(`(^|[\\s(])${k}`).test(name) && k.length >= 2) return { sido: v.sido, codes: v.codes };
   const m = head.match(/^(서울|부산|대구|인천|광주|대전|울산|세종|경기|강원|충북|충남|전북|전남|경북|경남|제주)(특별시|광역시|도|시|형|청년|\s)/);
   if (m) return { sido: SIDO_NAMES[m[1]], codes: SIGUNGU[SIDO_NAMES[m[1]]].map(([c]) => c) };
+  // 긴 시·도 이름 ("충청북도 취업박람회"). 두 곳 이상 나오면 정하지 않아요
+  const found = Object.keys(SIDO_LONG).filter((s) => SIDO_LONG[s].some((n) => name.includes(n)));
+  if (found.length === 1) return { sido: found[0], codes: sidoCodes(found[0]) };
   return null;
+}
+
+// ---------- 본문으로 지역 바로잡기 ----------
+// 온통청년 지역 코드가 사실상 전국인데 본문에 "의성군에 거주중인", "관내 거주 청년"처럼 지역이 적힌 정책이 있어요.
+// "관내·도내"는 운영 기관(예: 대구광역시 북구)의 지역으로 봐요. 전국·거주지 무관이라고 적혀 있거나,
+// 지역이 우대 조건으로만 나오거나, 서로 다른 지역이 여러 곳 나오면 바꾸지 않아요.
+const SIDO_LONG = {
+  서울: ["서울특별시", "서울시"], 부산: ["부산광역시", "부산시"], 대구: ["대구광역시", "대구시"], 인천: ["인천광역시", "인천시"],
+  광주: ["광주광역시"], 대전: ["대전광역시", "대전시"], 울산: ["울산광역시", "울산시"], 세종: ["세종특별자치시", "세종시"],
+  경기: ["경기도"], 강원: ["강원특별자치도", "강원도"], 충북: ["충청북도"], 충남: ["충청남도"], 전북: ["전북특별자치도", "전라북도"],
+  전남: ["전라남도"], 경북: ["경상북도"], 경남: ["경상남도"], 제주: ["제주특별자치도", "제주도"]
+};
+function sidoCodes(sido) { return SIGUNGU[sido].map(([c]) => c); }
+const PLACE_AFTER = String.raw`\s*(?:에\s*|에서\s*|내\s*)?(?:거주|주소|주민등록|관내)`;
+const REGION_SOFT = /^[^.。]{0,16}?(우대|우선|가점|가산)/;
+const PLACES = [
+  ...[...NAME_TO_CODES].filter(([k]) => k.length >= 2).map(([k, v]) => [k, v]),
+  ...Object.entries(SIDO_LONG).flatMap(([sido, names]) => names.map((n) => [n, { sido, codes: sidoCodes(sido) }]))
+].map(([k, v]) => [new RegExp(`(?:^|[\\s(·,)])${k}${PLACE_AFTER}`, "g"), v]);
+// 운영 기관 이름("대구광역시 북구 경제교통국", "경상북도 의성군")에서 지역 찾기
+function orgRegion(org, sidoOnly) {
+  const sido = Object.keys(SIDO_LONG).find((s) => SIDO_LONG[s].some((n) => org.startsWith(n)));
+  if (!sido) {
+    const first = org.split(" ")[0];
+    return NAME_TO_CODES.has(first) && !sidoOnly ? NAME_TO_CODES.get(first) : null;
+  }
+  if (sidoOnly) return { sido, codes: sidoCodes(sido) };
+  const words = new Set(org.split(/\s+/));
+  const gu = SIGUNGU[sido].filter(([, n]) => words.has(n.split(" ")[0]));
+  return { sido, codes: gu.length ? gu.map(([c]) => c) : sidoCodes(sido) };
+}
+export function regionFromText(text, org) {
+  if (/전국|(거주지|지역|주소지)\s*(무관|제한\s*없)/.test(text)) return null;
+  const hits = new Map();
+  const add = (r) => { if (r) hits.set(r.codes.join(","), r); };
+  for (const [re, v] of PLACES) {
+    for (const m of text.matchAll(re)) if (!REGION_SOFT.test(text.slice(m.index + m[0].length))) { add(v); break; }
+  }
+  if (/관내|도내/.test(text)) add(orgRegion(org, !/관내/.test(text)));
+  return hits.size === 1 ? [...hits.values()][0] : null;
 }
 // 무엇이 필요한지(관심 분야)로 고를 수 있게 묶어요
 function interestOf(category, sub) {
@@ -134,9 +177,9 @@ export function birthRange(text, today) {
   return null;
 }
 
-// today: 한국 날짜 YYYYMMDD. stats: { unknownCodes: Set, fixedByName: 0 } (선택)
+// today: 한국 날짜 YYYYMMDD. stats: { unknownCodes: Set, fixedByName: 0, fixedByText: 0 } (선택)
 // 결과: { policy } 또는 신청이 끝나 뺄 정책이면 { drop: "closed" | "expired" }
-export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixedByName: 0 } } = {}) {
+export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixedByName: 0, fixedByText: 0 } } = {}) {
   const name = clean(String(p.plcyNm ?? "").replace(/\p{Co}/gu, ""));
   // 1) 신청이 끝난 정책 빼기
   if (p.aplyPrdSeCd === "0057003" || /\(?\s*(접수\s*)?마감\s*\)?/.test(name.slice(0, 12))) { return { drop: "closed" }; }
@@ -153,6 +196,10 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
   if (nationwide) {
     const byName = regionFromName(name);
     if (byName) { nationwide = false; zips = byName.codes; sidos.splice(0, sidos.length, byName.sido); stats.fixedByName++; }
+  }
+  if (nationwide) {
+    const byText = regionFromText([p.plcyExplnCn, p.plcySprtCn, p.addAplyQlfcCndCn].map(clean).join(" "), clean(p.sprvsnInstCdNm));
+    if (byText) { nationwide = false; zips = byText.codes; sidos.splice(0, sidos.length, byText.sido); stats.fixedByText = (stats.fixedByText || 0) + 1; }
   }
   const wholeSido = sidos.filter((s) => zips.includes(Object.keys(WHOLE_SIDO).find((c) => WHOLE_SIDO[c] === s)) ||
     SIGUNGU[s].every(([c]) => zips.includes(c) || (OLD_CODES[c] || []).some((o) => zips.includes(o))));

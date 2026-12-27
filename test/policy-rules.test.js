@@ -80,3 +80,31 @@ test("원인 ② 자녀의 출생일이나 출생연도 없는 문장은 나이 
   assert.equal(build({ addAplyQlfcCndCn: "자녀(2023.1.1. 이후 출생자) 양육 가구" }).maxAge, 39);
   assert.equal(build({ addAplyQlfcCndCn: "1월 1일 이후 출생자" }).maxAge, 39);
 });
+
+test("원인 ③ 이름의 긴 시·도 이름(충청북도, 경상남도 …)도 지역으로 읽어요", () => {
+  const a = build({ plcyNm: "충청북도 취업박람회" });
+  assert.deepEqual([a.nationwide, a.regions], [false, ["충북"]]);
+  assert.deepEqual(build({ plcyNm: "2026 경상남도 청년 일자리" }).regions, ["경남"]);
+  assert.deepEqual(build({ plcyNm: "전북특별자치도 청년 정착 지원" }).regions, ["전북"]);
+  // 시·도 두 곳이 나오면 어느 한 곳으로 정하지 않아요
+  assert.equal(build({ plcyNm: "충청북도·충청남도 공동 박람회" }).nationwide, true);
+});
+
+test("원인 ③ 지역 코드가 사실상 전국인데 본문에 '○○군에 거주'·'관내'가 있으면 그 지역 정책으로 봐요", () => {
+  const a = build({ plcySprtCn: "ㅇ (목적)관내 청년기업 융자지원 ㅇ (대상)의성군에 거주중인 청년기업", sprvsnInstCdNm: "경상북도 의성군" });
+  assert.deepEqual([a.nationwide, a.regions, a.zips], [false, ["경북"], ["47730"]]);
+  // '관내'만 있으면 운영 기관의 지역 (대구광역시 북구 → 대구 북구, 중구·북구처럼 흔한 이름도 시·도와 함께 찾아요)
+  const b = build({ addAplyQlfcCndCn: "관내 거주 청년", sprvsnInstCdNm: "대구광역시 북구 경제교통국" });
+  assert.deepEqual([b.regions, b.zips], [["대구"], ["27230"]]);
+  // 시·도 기관이면 시·도 전체
+  const c = build({ plcySprtCn: "도내 거주 청년", sprvsnInstCdNm: "충청남도 일자리노동정책과" });
+  assert.deepEqual([c.regions, c.wholeSido], [["충남"], ["충남"]]);
+  assert.deepEqual(build({ addAplyQlfcCndCn: "신청일 기준 서울특별시에 주민등록을 둔 청년" }).regions, ["서울"]);
+});
+
+test("원인 ③ 전국 정책이거나 지역을 하나로 정할 수 없으면 그대로 전국이에요", () => {
+  assert.equal(build({ plcySprtCn: "전국 청년 누구나 (의성군에 거주하는 청년 우대)", sprvsnInstCdNm: "경상북도 의성군" }).nationwide, true);
+  assert.equal(build({ plcySprtCn: "관내 대학 연계 프로그램", sprvsnInstCdNm: "보건복지부" }).nationwide, true);
+  assert.equal(build({ plcySprtCn: "서울시 거주 또는 부산시 거주 청년" }).nationwide, true);
+  assert.equal(build({ plcySprtCn: "거주지 무관, 의성군 거주 청년 우선" }).nationwide, true);
+});
