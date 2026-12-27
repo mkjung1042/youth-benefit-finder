@@ -177,3 +177,9 @@ test("원인 ⑥ 온통청년 나이 코드가 원문 나이와 어긋나면 표
   // 코드가 '제한 없음'이면 비교하지 않아요
   assert.equal(build({ sprtTrgtMinAge: "0", sprtTrgtMaxAge: "0", plcySprtCn: "만 18~39세" }).ageMismatch, undefined);
 });
+
+test("keepClosed: 마감된 정책도 만들 수 있어요 (정확도 표본 다시 판단용)", () => {
+  const closed = { ...RAW, aplyYmd: "20260101 ~ 20260301" };
+  assert.deepEqual(buildPolicy(closed, { today: "20261227" }), { drop: "expired" });
+  assert.equal(buildPolicy(closed, { today: "20261227", keepClosed: true }).policy.id, "T1");
+});

@@ -236,14 +236,15 @@ export function textAgeRanges(text) {
 
 // today: 한국 날짜 YYYYMMDD. stats: { unknownCodes: Set, fixedByName: 0, fixedByText: 0 } (선택)
 // 결과: { policy } 또는 신청이 끝나 뺄 정책이면 { drop: "closed" | "expired" }
-export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixedByName: 0, fixedByText: 0 } } = {}) {
+// keepClosed: 마감된 정책도 만들어요 (정확도 표본을 지금 규칙으로 다시 판단할 때)
+export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixedByName: 0, fixedByText: 0 }, keepClosed = false } = {}) {
   const name = clean(String(p.plcyNm ?? "").replace(/\p{Co}/gu, ""));
   // 1) 신청이 끝난 정책 빼기
-  if (p.aplyPrdSeCd === "0057003" || /\(?\s*(접수\s*)?마감\s*\)?/.test(name.slice(0, 12))) { return { drop: "closed" }; }
+  if (!keepClosed && (p.aplyPrdSeCd === "0057003" || /\(?\s*(접수\s*)?마감\s*\)?/.test(name.slice(0, 12)))) { return { drop: "closed" }; }
   const [start, end] = clean(p.aplyYmd).split("~").map((x) => x.trim());
-  if (/^\d{8}$/.test(end || "") && end < today) { return { drop: "expired" }; }
+  if (!keepClosed && /^\d{8}$/.test(end || "") && end < today) { return { drop: "expired" }; }
   const bizEnd = clean(p.bizPrdEndYmd);
-  if (/^\d{8}$/.test(bizEnd) && bizEnd < today) { return { drop: "expired" }; }
+  if (!keepClosed && /^\d{8}$/.test(bizEnd) && bizEnd < today) { return { drop: "expired" }; }
 
   // 2) 지역: 시도 15곳 이상이면 전국, 아니면 시군구 코드 목록을 그대로 둬요
   let zips = codes(p.zipCd);

@@ -1,8 +1,13 @@
-// 매칭 정확도 채점: docs/accuracy/sample.csv의 "사람 판단"을 읽어 docs/accuracy/result.md를 써요.
+// 매칭 정확도 채점: docs/accuracy/sample.csv의 "사람 판단"을 읽어 docs/accuracy/result-v1.md를 써요.
+// --rematch: 같은 40쌍을 지금 규칙(scripts/policy-rules.js + public/js/match.js)으로 다시 판단해
+//            사람 판단과 비교하고 docs/accuracy/result-v2.md를 써요 (v1 숫자와 나란히).
+//            정책은 tmp/youth-all.json(온통청년 원본)에서 다시 만들어요. 없으면 node scripts/fetch-policies.js
 // - 사람 판단에는 맞음 / 안 맞음 (O / X도 돼요)을 적어요. "모름"은 판단 보류로 따로 세요.
 // - 빈칸이 하나라도 있으면 결과를 쓰지 않고 몇 개 남았는지만 알려 줘요.
-// 사용: node scripts/accuracy-score.js
+// 사용: node scripts/accuracy-score.js [--rematch]
 import { readFileSync, writeFileSync, existsSync } from "node:fs";
+
+const REMATCH = process.argv.includes("--rematch");
 
 const DIR = new URL("../docs/accuracy/", import.meta.url);
 const SRC = new URL("sample.csv", DIR);
@@ -55,7 +60,7 @@ function normalize(v) {
 
 const rows = body.map((r) => ({
   no: r[C.no], person: (r[C.person] || "").split(" · ")[0], name: r[C.name], prog: normalize(r[C.prog]),
-  why: r[C.why], human: normalize(r[C.human]), raw: (r[C.human] || "").trim(), memo: (r[C.memo] || "").trim(), url: r[C.url]
+  why: r[C.why], human: normalize(r[C.human]), id: (r[C.url] || "").split("/").pop(), raw: (r[C.human] || "").trim(), memo: (r[C.memo] || "").trim(), url: r[C.url]
 }));
 
 const blank = rows.filter((r) => r.human === "");
@@ -71,36 +76,98 @@ if (blank.length) {
 }
 
 // ---------- 채점 ----------
-const judged = rows.filter((r) => r.human !== "모름");
-const held = rows.filter((r) => r.human === "모름");
-const agree = judged.filter((r) => r.prog === r.human);
-const wrongShown = judged.filter((r) => r.prog === "맞음" && r.human === "안 맞음"); // 잘못 보여 준 것
-const missed = judged.filter((r) => r.prog === "안 맞음" && r.human === "맞음");     // 놓친 것
-const progYes = judged.filter((r) => r.prog === "맞음"), progNo = judged.filter((r) => r.prog === "안 맞음");
 const pct = (a, b) => (b ? `${(a / b * 100).toFixed(1)}%` : "-");
+function score(list) {
+  const judged = list.filter((r) => r.human !== "모름");
+  return {
+    judged, held: list.filter((r) => r.human === "모름"),
+    agree: judged.filter((r) => r.prog === r.human),
+    wrongShown: judged.filter((r) => r.prog === "맞음" && r.human === "안 맞음"), // 잘못 보여 준 것
+    missed: judged.filter((r) => r.prog === "안 맞음" && r.human === "맞음"),     // 놓친 것
+    progYes: judged.filter((r) => r.prog === "맞음"), progNo: judged.filter((r) => r.prog === "안 맞음")
+  };
+}
+const v1 = score(rows);
 
-const md = [];
-md.push("# 매칭 정확도 결과", "");
-md.push(`표본 ${rows.length}쌍(프로그램 판단 맞음 ${rows.filter((r) => r.prog === "맞음").length} · 안 맞음 ${rows.filter((r) => r.prog === "안 맞음").length})을 사람이 원문 자격과 비교해 판단했어요.`);
-md.push(`판단 보류(모름) ${held.length}쌍은 계산에서 뺐어요.`, "");
-md.push("| 항목 | 값 |", "|---|---|");
-md.push(`| 정확도 (프로그램과 사람 판단이 같음) | ${agree.length} / ${judged.length} (${pct(agree.length, judged.length)}) |`);
-md.push(`| 잘못 보여 준 수 (프로그램 맞음 → 사람 안 맞음) | ${wrongShown.length} / ${progYes.length} (${pct(wrongShown.length, progYes.length)}) |`);
-md.push(`| 놓친 수 (프로그램 안 맞음 → 사람 맞음) | ${missed.length} / ${progNo.length} (${pct(missed.length, progNo.length)}) |`);
-md.push(`| 판단 보류 | ${held.length} |`, "");
-md.push("> 표본은 맞음·안 맞음을 20쌍씩 같은 수로 뽑았어요. 그래서 정확도는 전체 매칭 결과의 비율이 아니라, 두 판단 각각이 얼마나 믿을 만한지를 보는 숫자예요.", "");
+// ---------- --rematch: 지금 규칙으로 다시 판단 ----------
+let v2 = null, v2rows = null, rematchInfo = "";
+if (REMATCH) {
+  const RAW = new URL("../tmp/youth-all.json", import.meta.url);
+  if (!existsSync(RAW)) { console.log("❌ tmp/youth-all.json이 없어요. node scripts/fetch-policies.js 로 먼저 받아 주세요"); process.exit(1); }
+  const { buildPolicy } = await import("./policy-rules.js");
+  await import("../public/js/match.js");
+  const M = globalThis.YbfMatch;
+  const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
+  M.setRegions(read("../public/data/regions.json"));
+  const personas = new Map(read("../public/data/personas.json").map((p) => [p.name, p]));
+  const rawAll = JSON.parse(readFileSync(RAW, "utf8"));
+  const raw = new Map(rawAll.policies.map((p) => [p.plcyNo, p]));
+  const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10).replace(/-/g, "");
+  // accuracy-sample.js와 같은 사용자 값 (관심 분야는 빼고)
+  const toUser = (p) => ({ hhSize: 1, hhIncome: null, school: "", marriage: "", housing: "", tags: [], showAll: false, sigungu: "", ...p, sido: p.region, job: p.employment, interests: [] });
+  const lost = [];
+  v2rows = rows.map((r) => {
+    const person = personas.get(r.person), src = raw.get(r.id);
+    if (!person || !src) { lost.push(r.no); return { ...r, prog: r.prog, why: "(원본에 없어 v1 판단 유지)", changed: false }; }
+    const p = buildPolicy(src, { today, keepClosed: true }).policy;
+    const user = toUser(person);
+    const c = M.check(user, p);
+    let prog, why;
+    if (c.ok) { prog = "맞음"; why = [...c.reasons, ...c.warns].join(" / ") || "제한 조건 없음"; }
+    else if (c.onlyHidden) { prog = "안 맞음"; why = "개인이 신청하는 혜택이 아니라 숨김"; }
+    else { prog = "안 맞음"; why = M.missedConditions(user, p).map((m) => M.missText(m)).join(" / "); }
+    return { ...r, prog, why, before: r.prog, changed: prog !== r.prog };
+  });
+  v2 = score(v2rows);
+  rematchInfo = `정책 원본 ${String(rawAll.fetchedAt || "").slice(0, 10)}, 다시 판단한 날 ${today.slice(0, 4)}-${today.slice(4, 6)}-${today.slice(6)}${lost.length ? `, 원본에 없어 v1 판단을 그대로 둔 쌍: ${lost.join(", ")}번` : ""}`;
+}
 
-const table = (title, list) => {
+// ---------- 결과 쓰기 ----------
+const esc = (s) => String(s || "").replace(/\|/g, "\\|").replace(/\s+/g, " ");
+function table(md, title, list, cols = ["why"]) {
   md.push(`## ${title} (${list.length})`, "");
   if (!list.length) { md.push("없음", ""); return; }
-  md.push("| 번호 | 인물 | 정책 이름 | 프로그램이 든 이유 | 메모 |", "|---|---|---|---|---|");
-  const esc = (s) => String(s || "").replace(/\|/g, "\\|").replace(/\s+/g, " ");
-  list.forEach((r) => md.push(`| ${r.no} | ${esc(r.person)} | [${esc(r.name)}](${r.url}) | ${esc(r.why)} | ${esc(r.memo)} |`));
+  const head = { why: "프로그램이 든 이유", before: "v1 판단", memo: "메모" };
+  md.push(`| 번호 | 인물 | 정책 이름 | ${cols.map((c) => head[c]).join(" | ")} |`, `|---|---|---|${cols.map(() => "---|").join("")}`);
+  list.forEach((r) => md.push(`| ${r.no} | ${esc(r.person)} | [${esc(r.name)}](${r.url}) | ${cols.map((c) => esc(r[c])).join(" | ")} |`));
   md.push("");
+}
+const line = (label, a, b) => `| ${label} | ${a} |${b === undefined ? "" : ` ${b} |`}`;
+const fmt = {
+  acc: (s) => `${s.agree.length} / ${s.judged.length} (${pct(s.agree.length, s.judged.length)})`,
+  wrong: (s) => `${s.wrongShown.length} / ${s.progYes.length} (${pct(s.wrongShown.length, s.progYes.length)})`,
+  miss: (s) => `${s.missed.length} / ${s.progNo.length} (${pct(s.missed.length, s.progNo.length)})`
 };
-table("잘못 보여 준 정책", wrongShown);
-table("놓친 정책", missed);
-if (held.length) table("판단 보류", held);
+const NOTE = "> 표본은 맞음·안 맞음을 20쌍씩 같은 수로 뽑았어요. 그래서 정확도는 전체 매칭 결과의 비율이 아니라, 두 판단 각각이 얼마나 믿을 만한지를 보는 숫자예요.";
 
-writeFileSync(new URL("result.md", DIR), md.join("\n"));
-console.log(`✅ docs/accuracy/result.md: 정확도 ${pct(agree.length, judged.length)}, 잘못 보여 준 수 ${wrongShown.length}, 놓친 수 ${missed.length}, 보류 ${held.length}`);
+const md = [];
+if (!REMATCH) {
+  md.push("# 매칭 정확도 결과", "");
+  md.push(`표본 ${rows.length}쌍(프로그램 판단 맞음 ${rows.filter((r) => r.prog === "맞음").length} · 안 맞음 ${rows.filter((r) => r.prog === "안 맞음").length})을 사람이 원문 자격과 비교해 판단했어요.`);
+  md.push(`판단 보류(모름) ${v1.held.length}쌍은 계산에서 뺐어요.`, "");
+  md.push("| 항목 | 값 |", "|---|---|");
+  md.push(line("정확도 (프로그램과 사람 판단이 같음)", fmt.acc(v1)));
+  md.push(line("잘못 보여 준 수 (프로그램 맞음 → 사람 안 맞음)", fmt.wrong(v1)));
+  md.push(line("놓친 수 (프로그램 안 맞음 → 사람 맞음)", fmt.miss(v1)));
+  md.push(line("판단 보류", v1.held.length), "", NOTE, "");
+  table(md, "잘못 보여 준 정책", v1.wrongShown, ["why", "memo"]);
+  table(md, "놓친 정책", v1.missed, ["why", "memo"]);
+  if (v1.held.length) table(md, "판단 보류", v1.held, ["why", "memo"]);
+} else {
+  md.push("# 매칭 정확도 결과 v2 (같은 40쌍을 지금 규칙으로 다시 판단)", "");
+  md.push(`사람 판단은 v1과 같고, 프로그램 판단만 지금 규칙으로 다시 했어요 (${rematchInfo}). 판단 보류(모름) ${v2.held.length}쌍은 계산에서 뺐어요.`, "");
+  md.push("| 항목 | v1 | v2 |", "|---|---|---|");
+  md.push(line("정확도 (프로그램과 사람 판단이 같음)", fmt.acc(v1), fmt.acc(v2)));
+  md.push(line("잘못 보여 준 수 (프로그램 맞음 → 사람 안 맞음)", fmt.wrong(v1), fmt.wrong(v2)));
+  md.push(line("놓친 수 (프로그램 안 맞음 → 사람 맞음)", fmt.miss(v1), fmt.miss(v2)));
+  md.push(line("판단 보류", v1.held.length, v2.held.length), "", NOTE, "");
+  table(md, "프로그램 판단이 바뀐 쌍", v2rows.filter((r) => r.changed), ["before", "why", "memo"]);
+  table(md, "아직 잘못 보여 주는 정책", v2.wrongShown, ["why", "memo"]);
+  table(md, "놓친 정책", v2.missed, ["why", "memo"]);
+  if (v2.held.length) table(md, "판단 보류", v2.held, ["before", "why", "memo"]);
+}
+const OUT = REMATCH ? "result-v2.md" : "result-v1.md";
+writeFileSync(new URL(OUT, DIR), md.join("\n"));
+const s = REMATCH ? v2 : v1;
+console.log(`✅ docs/accuracy/${OUT}: 정확도 ${pct(s.agree.length, s.judged.length)}, 잘못 보여 준 수 ${s.wrongShown.length}, 놓친 수 ${s.missed.length}, 보류 ${s.held.length}`);
+if (REMATCH) console.log(`   v1: 정확도 ${pct(v1.agree.length, v1.judged.length)}, 잘못 보여 준 수 ${v1.wrongShown.length}, 놓친 수 ${v1.missed.length}`);
