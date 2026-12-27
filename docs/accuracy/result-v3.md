@@ -9,7 +9,7 @@
 | 쌍 수 (사람 판단 모름) | 40 (5) | 20 (5) | 40 (5) | 20 (5) |
 | '맞음'의 정확도 (보여 준 것 중 진짜 해당) | 9 / 15 (60.0%) | 7 / 15 (46.7%) | 7 / 7 (100.0%) | 7 / 7 (100.0%) |
 | 진짜 해당인데 '안 맞음'으로 숨긴 수 | 0 | 0 | 0 | 0 |
-| '확인 필요'로 간 수 | - | - | 4 (사람: 맞음 2 · 안 맞음 0 · 모름 2) | 5 (사람: 맞음 0 · 안 맞음 4 · 모름 1) |
+| '확인 필요'로 간 수 | - | - | 4 (사람: 맞음 2 · 안 맞음 0 · 모름 2) | 4 (사람: 맞음 0 · 안 맞음 3 · 모름 1) |
 
 > 'sample.csv 표본 만들 때'는 1차 측정(result-v1.md)의 프로그램 판단, 'holdout.csv 표본 만들 때'는 검증 표본 측정(result-holdout.md)의 판단이에요. sample.csv를 1차 규칙 수정 직후 다시 판단한 숫자는 result-v2.md에 있어요.
 > 3단계 규칙은 두 표본을 보고 만들었어요. 그래서 여기 숫자는 '이 표본에서는 이렇게 됐다'는 뜻이고, 새 표본에서 같은 숫자가 나온다는 보장은 아니에요.
@@ -21,7 +21,7 @@
 | 1 | 민지 | [온국민평생배움터 운영](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260310005400112106) | 맞음 | 맞음 | 맞음 | 제한 조건 없음 |
 | 2 | 민지 | [고시원 등 거주청년 이주비용 패키지 지원](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260922005400113539) | 안 맞음 | 맞음 | **안 맞음** | '고시원·쪽방 등 주거취약 청년'에 해당하면 받을 수 있어요 |
 | 3 | 민지 | [충청북도 취업박람회](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260929005400213671) | 모름 | 맞음 | **안 맞음** | 다른 지역 정책이에요 |
-| 4 | 민지 | [2026 전월세 안심계약 도움서비스 운영](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20261021005400214222) | 맞음 | 맞음 | **확인 필요** | 대상: 찾기가 어려운 1인가구 — 해당하면 신청할 수 있어요 |
+| 4 | 민지 | [2026 전월세 안심계약 도움서비스 운영](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20261021005400214222) | 맞음 | 맞음 | **확인 필요** | 대상: 내 집 찾기가 어려운 1인가구 — 해당하면 신청할 수 있어요 |
 | 5 | 준호 | [고립·은둔 청년 대상 선제적 sns 상담 실시](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260930005400113725) | 안 맞음 | 맞음 | **안 맞음** | '고립·은둔 청년'에 해당하면 받을 수 있어요 |
 | 6 | 준호 | [공공임대 대기자통합시스템 구축](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260921005400113465) | 모름 | 맞음 | **안 맞음** | 개인이 신청하는 혜택이 아니라 숨김 |
 | 7 | 준호 | [주거안정월세대출](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20240109005400100003) | 안 맞음 | 맞음 | **안 맞음** | 월세 거주 청년 대상이에요 |
@@ -29,7 +29,7 @@
 | 9 | 서연 | [청년 특례 채무조정](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260923005400113567) | 모름 | 맞음 | **확인 필요** | 대상: 채무상환에 어려움을 겪는 만 34세 이하 청년 중 각 채무조정 제도의 지원요건을 충족하는 자 (사전채무조정 청년특례) — 해당하면 신청할 수 있어요 |
 | 10 | 서연 | [청년 자금지원을 위한 햇살론유스 운영](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260724005400113307) | 맞음 | 맞음 | 맞음 | 만 19~34세 대상 / 연소득 3,500만 원 이하 대상 |
 | 11 | 서연 | [청년 생애 첫 국민연금 보험료 지원](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260930005400113735) | 안 맞음 | 맞음 | **안 맞음** | 2009년생 이후 출생자 대상이에요 |
-| 12 | 서연 | [2026 전월세 안심계약 도움서비스 운영](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20261021005400214222) | 맞음 | 맞음 | **확인 필요** | 대상: 찾기가 어려운 1인가구 — 해당하면 신청할 수 있어요 |
+| 12 | 서연 | [2026 전월세 안심계약 도움서비스 운영](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20261021005400214222) | 맞음 | 맞음 | **확인 필요** | 대상: 내 집 찾기가 어려운 1인가구 — 해당하면 신청할 수 있어요 |
 | 13 | 태현 | [모두의 AI 경진대회](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260930005400113707) | 맞음 | 맞음 | 맞음 | 제한 조건 없음 |
 | 14 | 태현 | [청년기업 융자지원사업](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260330005400212318) | 안 맞음 | 맞음 | **안 맞음** | 다른 지역 정책이에요 |
 | 15 | 태현 | [중남미 지역기구 인턴 파견](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260310005400112102) | 맞음 | 맞음 | 맞음 | 만 18세 이상 대상 / 대학 졸업자 대상 |
@@ -63,7 +63,7 @@
 
 | 번호 | 인물 | 정책 이름 | 사람 판단 | 전 | 3단계 | 프로그램이 든 이유 |
 |---|---|---|---|---|---|---|
-| 1 | 민지 | [2026 취업날개 서비스 지원](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20261018005400213993) | 안 맞음 | 맞음 | **확인 필요** | 대상: 미취업 청년 — 해당하면 신청할 수 있어요 |
+| 1 | 민지 | [2026 취업날개 서비스 지원](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20261018005400213993) | 안 맞음 | 맞음 | **안 맞음** | 미취업 청년 대상이에요 |
 | 2 | 민지 | [찾아가는 청년주거 상담소](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260921005400113469) | 맞음 | 맞음 | 맞음 | 만 19~34세 대상 |
 | 3 | 민지 | [대학일자리플러스센터 지원 사업](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20260907005400213379) | 모름 | 맞음 | **안 맞음** | 개인이 신청하는 혜택이 아니라 숨김 |
 | 4 | 민지 | [미디어 청년창업 지원](https://www.youthcenter.go.kr/youthPolicy/ythPlcyTotalSearch/ythPlcyDetail/20261006005400113907) | 모름 | 맞음 | **확인 필요** | 대상: 입주 청년 크리에이터 — 해당하면 신청할 수 있어요 |
