@@ -186,7 +186,6 @@ test("keepClosed: 마감된 정책도 만들 수 있어요 (정확도 표본 다
 
 // ---------- 3단계 판단: 원문 대상이 입력한 조건으로 확인되는지 ----------
 test("3단계: 원문 대상 문장이 입력한 조건으로 확인되지 않으면 checkTarget에 그 문장을 남겨요", () => {
-  assert.equal(build({ plcyAplyMthdCn: "참여기관 모집·선정 후 미취업 청년이 면접정장 무료대여 서비스 신청" }).checkTarget, "미취업 청년");
   assert.equal(build({ plcySprtCn: "○정신건강 위험군에게 심리상담 서비스 바우처를 제공함" }).checkTarget, "정신건강 위험군");
   assert.equal(build({ plcySprtCn: "전국 응급의료기관에 자살시도로 내원한 자에게 치료비 지원" }).checkTarget, "자살시도로 내원한 자");
   assert.equal(build({ addAplyQlfcCndCn: "3개 대학(청암대, 동신대, 세한대) 문의 3개 대학 재학생 중 금연희망 청년" }).checkTarget, "3개 대학(청암대, 동신대, 세한대) 문의 3개 대학 재학생 중 금연희망 청년");
@@ -227,11 +226,67 @@ test("3단계: 일반 대상(청년·나이·도민·누구나·관심 있는/�
   ]) assert.equal(build({ plcySprtCn: t }).checkTarget, undefined, t);
 });
 
+test("대상 문장은 말 덩어리 처음부터 뽑아요 (문장 중간에서 자르지 않아요)", () => {
+  assert.equal(build({ plcyExplnCn: "월세 부담으로 고민인 청년들에게 청년전용 월세자금 대출" }).checkTarget, "월세 부담으로 고민인 청년들");
+  assert.equal(build({ plcySprtCn: "사회초년생 등 내 집 찾기가 어려운 1인가구에게 전월세 계약상담 제공" }).checkTarget, "내 집 찾기가 어려운 1인가구");
+});
+
+test("입력으로 확인되는 대상은 조건으로 바꿔요: 연소득·나이·무주택·1인가구·사는 집·하는 일", () => {
+  const a = build({ plcySprtCn: "ㅁ대상: 연소득 7천만원 이하인 만 19~34세 무주택 청년 ㅇ (전세) 보증금 7억원 이하" });
+  assert.equal(a.checkTarget, undefined);
+  assert.equal(a.maxIncome, 7000);
+  assert.deepEqual([a.minAge, a.maxAge], [19, 34]);
+  assert.equal(a.needsNoHouse, true);
+  const b = build({ plcyAplyMthdCn: "참여기관 모집·선정 후 미취업 청년이 면접정장 무료대여 서비스 신청" });
+  assert.equal(b.checkTarget, undefined);
+  assert.deepEqual(b.jobs, ["0013003"]);
+  assert.deepEqual(build({ plcySprtCn: "(대상) 구직 청년" }).jobs, ["0013003"]);
+  assert.equal(build({ plcySprtCn: "(대상) 군포시 거주(예정) 1인 가구 청년" }).checkTarget, undefined);
+  const c = build({ plcySprtCn: "(대상) 관내 1인가구 청년" });
+  assert.equal(c.checkTarget, undefined);
+  assert.equal(c.singleOnly, true);
+  assert.deepEqual(build({ plcySprtCn: "(대상) 월세로 거주하는 청년" }).rent, ["월세"]);
+  assert.deepEqual(build({ plcySprtCn: "(대상) 전세로 거주하는 청년" }).rent, ["전세"]);
+  assert.equal(build({ plcySprtCn: "(대상) 연소득 3,600만원 이하 청년" }).maxIncome, 3600);
+  // "청년, 신혼부부 등 주거취약계층"은 청년도 대상이에요 (청년이 예시로 들어간 대상)
+  const h = build({ plcyExplnCn: "청년, 신혼부부 등 주거취약계층을 대상으로 주택 중개보수를 지원", addAplyQlfcCndCn: "(대상자) 중개보수 먼저 지급→ (市) 자부담(1천원) 공제하고 지원" });
+  assert.equal(h.targets, null);
+  assert.equal(h.checkTarget, undefined);
+  // 입력 칸이 있는 특화 대상(고립·은둔 등)도 대상 문장에 있으면 조건으로
+  const g = build({ plcyExplnCn: "고립·은둔청년과 가족에 대한 맞춤지원", addAplyQlfcCndCn: "서울시 거주 19~39세 고립·은둔 청년" });
+  assert.deepEqual(g.targets, ["고립은둔"]);
+  assert.equal(g.checkTarget, undefined);
+  // 확인 안 되는 말이 남아도 확인되는 조건은 걸러요 (1인가구는 걸고, 나머지는 확인 필요)
+  const d = build({ plcySprtCn: "사회초년생 등 내 집 찾기가 어려운 1인가구에게 전월세 계약상담 제공" });
+  assert.equal(d.singleOnly, true);
+  assert.equal(d.checkTarget, "내 집 찾기가 어려운 1인가구");
+});
+
+test("조건으로 바꾸지 않는 경우: 나열·우대 문장, 코드가 이미 있는 나이·소득", () => {
+  // 나열이면 하나만 맞아도 되니까 좁히지 않아요
+  assert.equal(build({ plcySprtCn: "(대상) 미취업자 또는 재직자" }).jobs, null);
+  assert.equal(build({ plcySprtCn: "(대상) 도내 무주택 신혼부부 및 청년" }).checkTarget, undefined);
+  // "등"이 붙으면 다른 대상도 있다는 뜻이에요
+  assert.equal(build({ plcySprtCn: "(대상) 미취업 청년 등" }).jobs, null);
+  // 다른 대상 문장에 재직·창업이 있으면 하는 일을 좁히지 않아요
+  assert.equal(build({ plcySprtCn: "(대상) 미취업 청년 (내용) 상담", addAplyQlfcCndCn: "중소·중견기업 재직 청년" }).jobs, null);
+  // 아이·자녀 나이는 신청하는 사람 나이가 아니에요
+  assert.deepEqual([build({ sprtTrgtMinAge: "0", sprtTrgtMaxAge: "0", plcySprtCn: "(대상) 만 12세 이하 아동 (0~12세)" }).maxAge], [99]);
+  assert.equal(build({ sprtTrgtMinAge: "0", sprtTrgtMaxAge: "0", plcySprtCn: "(대상) 긴급돌봄이 필요한 0~12세(를 돌보는 부모)" }).maxAge, 99);
+  // 교육·예방 사업은 사는 집으로 좁히지 않아요
+  assert.equal(build({ plcyNm: "전세사기 피해 예방 아카데미", plcySprtCn: "(대상) 전세로 거주하는 청년" }).rent, null);
+  // 우대·가점 문장의 대상은 조건이 아니에요
+  assert.equal(build({ plcySprtCn: "미취업 청년에게 가점 부여" }).jobs, null);
+  // 대상 문장의 나이가 온통청년 나이 코드보다 넓으면 코드를 그대로 둬요
+  const e = build({ sprtTrgtMinAge: "19", sprtTrgtMaxAge: "39", plcySprtCn: "(대상) 만 19~45세 청년" });
+  assert.deepEqual([e.minAge, e.maxAge], [19, 39]);
+  // 소득 상한 코드가 있으면 그대로 둬요
+  assert.equal(build({ earnCndSeCd: "0043002", earnMaxAmt: "5000", plcySprtCn: "(대상) 연소득 7천만원 이하 청년" }).maxIncome, 5000);
+});
+
 test("3단계: 앱이 실제로 거르는 조건이면 확인된 것으로 봐요 (코드가 있을 때만)", () => {
   // 취업 상태 코드가 '미취업'이면 미취업 청년은 확인됨
   assert.equal(build({ jobCd: "0013003", plcySprtCn: "(대상) 미취업 청년" }).checkTarget, undefined);
-  // 코드가 '제한 없음'이면 확인 안 됨
-  assert.equal(build({ plcySprtCn: "(대상) 미취업 청년" }).checkTarget, "미취업 청년");
   // 무주택·월세는 본문 규칙이 잡아요
   assert.equal(build({ lclsfNm: "주거", plcySprtCn: "(대상) 월세로 거주하는 무주택 청년" }).checkTarget, undefined);
   // 글에서 읽은 대상(고립은둔)도 확인됨

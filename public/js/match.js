@@ -165,6 +165,12 @@
       }
     } else if (house && !(p.housing || []).includes(house)) fail({ key: "rent", need: p.housing || [] });
 
+    // 1인 가구 대상 (원문 대상 문장에서 읽어요)
+    if (p.singleOnly) {
+      if ((user.hhSize || 1) !== 1) fail({ key: "hh1" });
+      else { reasons.push("1인 가구 대상"); score += 1; }
+    }
+
     // 재학생 참여 제한 (졸업예정자는 괜찮아요)
     if (p.noStudents && isStudent(user)) fail({ key: "student" });
 
@@ -249,6 +255,7 @@
       case "noHouse": return "무주택 청년 대상이에요";
       case "liveApart": return "부모와 따로 사는 청년 대상이에요";
       case "student": return "재학생은 참여할 수 없어요";
+      case "hh1": return "1인 가구 대상이에요";
       default: return "다른 지역 정책이에요";
     }
   }

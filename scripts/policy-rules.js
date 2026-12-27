@@ -1,7 +1,7 @@
 // 온통청년 원본 정책 한 건 → 화면용 정책 한 건으로 바꾸는 규칙 (build-policies.js와 테스트가 함께 써요)
 // 온통청년이 주는 자격 항목(지역·나이·소득·취업·학력·혼인·특화 대상)과 본문에서 읽는 조건을 화면에서 바로 비교할 수 있게 바꿔요.
 import { SIGUNGU, OLD_CODES, WHOLE_SIDO } from "./regions.js";
-import { checkTargetOf } from "./target-check.js";
+import { checkTargetOf, conditionsFrom } from "./target-check.js";
 
 // ---------- 온통청년 코드 (청년정책 통합검색 화면의 항목 순서와 같아요) ----------
 const ANY = { job: "0013010", school: "0049010", marriage: "0055003", sbiz: "0014010" };
@@ -243,6 +243,9 @@ export function textAgeRanges(text) {
 // today: 한국 날짜 YYYYMMDD. stats: { unknownCodes: Set, fixedByName: 0, fixedByText: 0 } (선택)
 // 결과: { policy } 또는 신청이 끝나 뺄 정책이면 { drop: "closed" | "expired" }
 // keepClosed: 마감된 정책도 만들어요 (정확도 표본을 지금 규칙으로 다시 판단할 때)
+// 교육·상담·예방처럼 누구나 듣는 사업은 사는 집으로 좁히지 않아요
+const NO_RENT_NARROW = /교육|상담|예방|정보|안내|박람회|아카데미/;
+
 export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixedByName: 0, fixedByText: 0 }, keepClosed = false } = {}) {
   const name = clean(String(p.plcyNm ?? "").replace(/\p{Co}/gu, ""));
   // 1) 신청이 끝난 정책 빼기
@@ -298,7 +301,7 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
   }
   const text = `${name} ${support} ${extra}`;
   const lclsf = clean(p.lclsfNm), mclsf = clean(p.mclsfNm);
-  const needsNoHouse = /무주택/.test(text);
+  let needsNoHouse = /무주택/.test(text);
   const needsLiveApart = /부모(님)?\s*(와|과|로부터)?\s*(따로|별도|떨어져)|세대\s*분리|독립\s*(거주|가구|세대)/.test(text);
   // 월세·전세 정책만 좁혀요. '전월세'는 둘 다라서 빼고 세요('전월세'에는 '전세'라는 글자가 없어서 월세로만 읽히던 문제)
   // 교육·상담·예방처럼 누구나 듣는 사업은 좁히지 않아요
@@ -306,7 +309,7 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
   const BOTH = /전월세|전\s*[·ㆍ/,]\s*월세|(?<![가-힣])전\s+월세/g; // "희망충전 월세"는 아니에요
   const noBoth = (s) => s.replace(BOTH, "");
   const oneOf = (s) => { const m = /월세/.test(s), j = /전세/.test(s); return m !== j ? (m ? ["월세"] : ["전세"]) : null; };
-  if (!/교육|상담|예방|정보|안내|박람회/.test(name)) {
+  if (!NO_RENT_NARROW.test(name)) {
     if (/주거/.test(lclsf) || /전월세/.test(mclsf)) rent = oneOf(noBoth(text));
     // 이름에 월세·전세 중 하나만 있으면 이름을 따라요 (본문에 '전세대출보증'처럼 다른 쪽이 나와도)
     if (new RegExp(BOTH.source).test(name)) rent = null; // 이름이 전월세면 둘 다
@@ -355,9 +358,20 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
   const docs = tidy(p.sbmsnDcmntCn), how = tidy(p.plcyAplyMthdCn);
   // 재학생 참여 제한 ("재학생의 참여 제한(졸업예정자는 가능)", "청년(비재학생) 대상")
   const noStudents = /(재학생|휴학생|재학\s*중인?\s*(자|청년)?)[^.。]{0,10}?(참여\s*)?(제한|불가|제외)/.test(no) || /비\s*재학생|재학생\s*제외/.test(`${expl} ${support} ${extra}`);
-  // 원문 대상 문장이 입력한 조건으로 확인되지 않으면 그 문장을 남겨요 → 화면에서 '확인이 필요한 혜택'
+  // 원문 대상 문장 중 입력으로 확인되는 것(연소득·나이·무주택·1인가구·사는 집·하는 일)은 조건으로 바꿔요.
+  // 온통청년 코드가 이미 있는 항목은 코드를 그대로 써요.
+  const cond = conditionsFrom({ expl, support, extra, how });
+  if (cond.maxIncome && maxIncome === null && medianPct === null) { maxIncome = cond.maxIncome; incomeNote = incomeNote || `연소득 ${maxIncome.toLocaleString()}만 원 이하`; }
+  // 나이: 코드가 없거나, 대상 문장의 나이가 코드 범위 안에서 더 좁을 때만 대상 문장을 따라요
+  if (cond.minAge != null && !birth && cond.minAge >= minAge && cond.maxAge <= maxAge) { minAge = cond.minAge; maxAge = cond.maxAge; ageMismatch = false; }
+  if (cond.needsNoHouse) needsNoHouse = true;
+  const singleOnly = Boolean(cond.singleOnly);
+  if (cond.rent && !rent && !NO_RENT_NARROW.test(name)) rent = cond.rent;
+  if (cond.jobs && !jobs) jobs = cond.jobs;
+  if (cond.targets && !targets.length) targets.push(...cond.targets);
+  // 남은 대상 문장이 입력한 조건으로 확인되지 않으면 그 문장을 남겨요 → 화면에서 '확인이 필요한 혜택'
   const checkTarget = checkTargetOf({ expl, support, extra, how }, {
-    jobs, schools, sbiz, marriage, targets: targets.length ? targets : null, rent, needsNoHouse, needsLiveApart, maxIncome, medianPct, noStudents
+    jobs, schools, sbiz, marriage, targets: targets.length ? targets : null, rent, needsNoHouse, needsLiveApart, singleOnly, maxIncome, medianPct, noStudents
   });
 
   return { policy: {
@@ -373,6 +387,7 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
     maxIncome, medianPct, incomeNote,
     jobs, schools, sbiz, marriage,
     rent, needsNoHouse, needsLiveApart,
+    ...(singleOnly ? { singleOnly } : {}),
     targets: targets.length ? targets : null,
     ...(noStudents ? { noStudents } : {}),
     ...(checkTarget ? { checkTarget } : {}),

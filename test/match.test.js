@@ -208,6 +208,14 @@ test("3단계: 맞음 / 확인 필요 / 안 맞음", () => {
   assert.equal(M.checkText("미취업 청년"), "대상: 미취업 청년 — 해당하면 신청할 수 있어요");
 });
 
+test("1인 가구 대상(singleOnly): 가구원 수가 1명일 때만 맞음", () => {
+  const p = { singleOnly: true };
+  assert.equal(ok({ hhSize: 1 }, p), true);
+  assert.equal(ok({ hhSize: 2 }, p), false);
+  assert.equal(M.missText(miss({ hhSize: 3 }, p)[0]), "1인 가구 대상이에요");
+  assert.ok(M.check({ ...USER, hhSize: 1 }, { ...POLICY, singleOnly: true }).reasons.includes("1인 가구 대상"));
+});
+
 test("3단계: 재학생 참여 제한이면 학생은 안 맞음 (졸업예정자는 괜찮아요)", () => {
   const p = { noStudents: true };
   assert.equal(ok({ job: "학생", school: "대학 재학" }, p), false);
