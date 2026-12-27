@@ -6,12 +6,21 @@
 // - 마감이 지났는지는 오늘이 아니라 데이터를 만든 날 기준으로 봐요 (다시 돌려도 같은 결과).
 // - 원문 자격은 tmp/youth-all.json(온통청년 원본)에서 읽어요. 없으면 npm run sync 또는 node scripts/fetch-policies.js.
 // 사용: node scripts/accuracy-sample.js
+// 검증용 표본: node scripts/accuracy-sample.js --seed 20261228 --only 맞음 --exclude sample.csv --out holdout.csv
+// - --seed: 시드 (기본 20261227)   --only 맞음|안 맞음: 한쪽만 인물마다 4쌍씩 (20쌍)
+// - --exclude: docs/accuracy/의 다른 표본에 나온 정책은 빼요 (같은 정책을 다른 인물로 다시 보는 것도 빼서, 새 정책만).
+//   표본 안에서도 같은 정책이 두 번 나오지 않게 해요
+// - --out: docs/accuracy/ 아래 파일 이름 (기본 sample.csv)
 import { readFileSync, writeFileSync, mkdirSync, existsSync } from "node:fs";
+
+const arg = (name, def) => { const i = process.argv.indexOf(name); return i > 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
+const ONLY = arg("--only", null), OUT_NAME = arg("--out", "sample.csv"), EXCLUDE = arg("--exclude", null);
+if (ONLY && !["맞음", "안 맞음"].includes(ONLY)) { console.log('❌ --only는 "맞음" 또는 "안 맞음"이에요'); process.exit(1); }
 
 await import("../public/js/match.js");
 const M = globalThis.YbfMatch;
 
-const SEED = 20261227;
+const SEED = Number(arg("--seed", 20261227));
 const PER_PERSON = 4; // 인물 5명 × 4 = 20쌍씩
 const read = (p) => JSON.parse(readFileSync(new URL(p, import.meta.url), "utf8"));
 const RAW_FILE = new URL("../tmp/youth-all.json", import.meta.url);
@@ -25,8 +34,17 @@ M.setRegions(regions);
 
 // 앱과 같은 범위: 데이터를 만든 날(한국 시간) 기준으로 마감이 지나지 않은 정책
 const baseDay = new Date(new Date(live.builtAt).getTime() + 9 * 3600e3).toISOString().slice(0, 10);
+// --exclude: 다른 표본에 나온 정책 (상세 주소의 정책 번호로 찾아요)
+const excluded = new Set();
+if (EXCLUDE) {
+  const file = new URL(`../docs/accuracy/${EXCLUDE}`, import.meta.url);
+  if (!existsSync(file)) { console.log(`❌ docs/accuracy/${EXCLUDE}가 없어요`); process.exit(1); }
+  for (const m of readFileSync(file, "utf8").matchAll(/ythPlcyDetail\/(\d+)/g)) excluded.add(m[1]);
+}
+const excludedFromFile = excluded.size;
 const policies = live.policies
   .filter((p) => !/^\d{4}-\d{2}-\d{2}$/.test(p.deadline || "") || p.deadline >= baseDay)
+  .filter((p) => !excluded.has(p.id))
   .sort((a, b) => a.id.localeCompare(b.id));
 
 // ---------- 시드 고정 난수 (mulberry32) ----------
@@ -115,9 +133,11 @@ for (const person of personas) {
     else miss.push({ p, why: M.missedConditions(user, p).map((m) => M.missText(m)).join(" / ") });
   }
   total.match += match.length; total.miss += miss.length;
-  if (match.length < PER_PERSON || miss.length < PER_PERSON) { console.log(`❌ ${person.name}: 맞음 ${match.length}, 안 맞음 ${miss.length}개라 ${PER_PERSON}쌍씩 뽑을 수 없어요`); process.exit(1); }
-  for (const x of pick(match, PER_PERSON)) rows.push({ person, judge: "맞음", ...x });
-  for (const x of pick(miss, PER_PERSON)) rows.push({ person, judge: "안 맞음", ...x });
+  if ((ONLY !== "안 맞음" && match.length < PER_PERSON) || (ONLY !== "맞음" && miss.length < PER_PERSON)) { console.log(`❌ ${person.name}: 맞음 ${match.length}, 안 맞음 ${miss.length}개라 ${PER_PERSON}쌍씩 뽑을 수 없어요`); process.exit(1); }
+  // 검증용(--exclude)이면 앞 인물이 뽑은 정책도 빼서 20쌍 모두 다른 정책으로
+  const fresh = (list) => (EXCLUDE ? list.filter((x) => !excluded.has(x.p.id)) : list);
+  if (ONLY !== "안 맞음") for (const x of pick(fresh(match), PER_PERSON)) { rows.push({ person, judge: "맞음", ...x }); if (EXCLUDE) excluded.add(x.p.id); }
+  if (ONLY !== "맞음") for (const x of pick(fresh(miss), PER_PERSON)) { rows.push({ person, judge: "안 맞음", ...x }); if (EXCLUDE) excluded.add(x.p.id); }
 }
 // 맞음 20쌍 먼저, 그다음 안 맞음 20쌍 (사람이 판단할 때 순서를 섞고 싶으면 엑셀에서 정렬하면 돼요)
 rows.sort((a, b) => (a.judge === b.judge ? 0 : a.judge === "맞음" ? -1 : 1));
@@ -131,6 +151,6 @@ const lines = [HEAD, ...rows.map((x, i) => [
 const OUT_DIR = new URL("../docs/accuracy/", import.meta.url);
 mkdirSync(OUT_DIR, { recursive: true });
 // BOM: 엑셀에서 열어도 한글이 깨지지 않게
-writeFileSync(new URL("sample.csv", OUT_DIR), "\uFEFF" + lines.join("\r\n") + "\r\n");
-console.log(`✅ docs/accuracy/sample.csv: ${rows.length}쌍 (데이터 ${live.builtAt.slice(0, 10)}, 정책 ${policies.length}건, 시드 ${SEED})`);
+writeFileSync(new URL(OUT_NAME, OUT_DIR), "\uFEFF" + lines.join("\r\n") + "\r\n");
+console.log(`✅ docs/accuracy/${OUT_NAME}: ${rows.length}쌍 (데이터 ${live.builtAt.slice(0, 10)}, 정책 ${policies.length}건, 시드 ${SEED}${excludedFromFile ? `, 다른 표본 정책 ${excludedFromFile}건 뺌` : ""})`);
 console.log(`   전체 쌍: 맞음 ${total.match}, 안 맞음 ${total.miss}, 직접 받는 혜택이 아니라 숨김 ${total.hidden}`);
