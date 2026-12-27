@@ -60,6 +60,38 @@ function interestOf(category, sub) {
   return "참여";
 }
 
+// ---------- 글에서 읽는 대상 ----------
+// 정책 설명·혜택 문장에만 대상이 적힌 경우가 있어요 (예: "쪽방, 고시원 등에 거주하는 주거취약계층이 …").
+// 그 단어가 한 번이라도 우대·가점·예외로 나오거나("수급자의 경우 … 제외"), 다른 대상과 나열되면("구직단념청년 및 자립준비청년 등")
+// 그 대상만 받는 정책이 아니라서 대상으로 보지 않아요.
+const TEXT_TARGETS = [
+  ["주거취약", /주거\s*취약|비주택\s*거주/g],
+  ["고립은둔", /고립\s*[·ㆍ・‧,/]?\s*은둔|은둔\s*형?\s*외톨이/g],
+  ["자립준비", /자립\s*준비\s*청년|보호\s*종료\s*(아동|청년|자)/g],
+  ["수급자", /수급\s*(자|가구)/g]
+];
+const SEP = "[,，·ㆍ・‧/]|및|또는";
+const SOFT_AFTER = /^[^.。]{0,16}?(우대|우선|가점|가산|제외|경우|포함|면제|추가\s*지원|별도|불가|제한)/;
+// ※ 뒤 문장은 덧붙이는 설명(중복 지원 불가 등)이라 대상이 아니에요
+const SOFT_BEFORE = /((우대|우선|가점|가산|제외)\s*[:：]?\s*[^.。]{0,10}|단\s*[,，]\s*|※\s*)$/;
+// 나열 바로 뒤이거나, 나열 뒤 짧은 말 하나를 사이에 둔 경우 ("청년 및 쉼표(고립·은둔)")
+const LIST_BEFORE = new RegExp(`(${SEP}|등|와|과|\\d\\)|\\*)\\s*[^\\s,.]{0,4}[(（]?\\s*$`);
+// 뒤에 다른 대상이 이어지거나("주거취약계층 청년 및 귀농청년"), "자립준비청년: …"처럼 대상 목록의 한 항목인 경우
+const LIST_AFTER = new RegExp(`^(청년|계층|층|아동|자|가구)?(인)?\\s*(청년)?들?\\s*[)）]?\\s*(\\d\\)|\\*+)?\\s*(${SEP}|등(?![에의])|[와과]\\s|[:：])`);
+export function targetsFromText(text) {
+  const out = [];
+  for (const [key, re] of TEXT_TARGETS) {
+    const found = [...text.matchAll(re)];
+    if (!found.length) continue;
+    const loose = found.some((m) => {
+      const before = text.slice(Math.max(0, m.index - 14), m.index), after = text.slice(m.index + m[0].length);
+      return SOFT_AFTER.test(after) || SOFT_BEFORE.test(before) || LIST_BEFORE.test(before) || LIST_AFTER.test(after);
+    });
+    if (!loose) out.push(key);
+  }
+  return out;
+}
+
 // today: 한국 날짜 YYYYMMDD. stats: { unknownCodes: Set, fixedByName: 0 } (선택)
 // 결과: { policy } 또는 신청이 끝나 뺄 정책이면 { drop: "closed" | "expired" }
 export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixedByName: 0 } } = {}) {
@@ -129,6 +161,11 @@ export function buildPolicy(p, { today, stats = { unknownCodes: new Set(), fixed
   if (/자립준비|보호종료|보호대상/.test(name)) targets.push("자립준비");
   if (/농업인|영농|귀농|어업인|귀어|농촌\s*정착|임업인|농어업/.test(name)) targets.push("농어업");
   if (/사업주|고용\s*장려금|채용\s*기업|대체인력|기업\s*육성|기업\s*지원사업|소상공인/.test(name)) targets.push("사업자");
+  // 설명·혜택·추가 자격 문장에만 대상이 적힌 경우 (참여 제한 문장은 빼요: 거기 나오는 대상은 '안 되는 사람'이라서)
+  for (const key of targetsFromText(`${expl} ${support} ${extra}`)) {
+    if (key === "수급자") { if (!sbiz) sbiz = ["0014003"]; } // 이미 다른 특화 대상 코드가 있으면 더하지 않아요 (조건이 느슨해지지 않게)
+    else if (!targets.includes(key)) targets.push(key);
+  }
 
   // 7) 신청 기간
   const startD = ymd(start || ""), endD = ymd(end || "");

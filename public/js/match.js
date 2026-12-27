@@ -30,7 +30,10 @@
     "가족돌봄": { ok: (u) => (u.tags || []).includes("가족돌봄"), label: "가족을 돌보는 청년" },
     "자립준비": { ok: (u) => (u.tags || []).includes("자립준비"), label: "자립준비청년" },
     "농어업": { ok: (u) => (u.tags || []).includes("농업인") || ["농업", "창업준비"].includes(u.job), label: "농어업 종사·준비 청년" },
-    "사업자": { ok: (u) => ["자영업", "창업준비"].includes(u.job), label: "사업자·창업 청년" }
+    "사업자": { ok: (u) => ["자영업", "창업준비"].includes(u.job), label: "사업자·창업 청년" },
+    // 정책 설명 문장에서 읽은 대상
+    "주거취약": { ok: (u) => (u.tags || []).includes("주거취약"), label: "고시원·쪽방 등 주거취약 청년" },
+    "고립은둔": { ok: (u) => (u.tags || []).includes("고립은둔"), label: "고립·은둔 청년" }
   };
   const SCHOOL_LABEL = { "0049001": "고졸 미만", "0049002": "고등학생", "0049003": "고졸 예정자", "0049004": "고졸자", "0049005": "대학생", "0049006": "대학 졸업예정자", "0049007": "대학 졸업자", "0049008": "대학원생" };
 
@@ -227,7 +230,7 @@
       case "school": return `${m.need.join("·")} 대상이에요${m.school ? "" : " (학력을 고르면 확인할 수 있어요)"}`;
       case "marriage": return `${m.need === "기혼" ? "신혼부부·기혼" : "미혼"} 청년 대상이에요${m.marriage ? "" : " (혼인 칸을 고르면 확인할 수 있어요)"}`;
       case "tag": return `'${m.need[0] || "특화 대상"}'에 해당하면 받을 수 있어요`;
-      case "target": return `${m.need[0] || "특정 청년"} 대상이에요`;
+      case "target": return `'${m.need[0] || "특정 청년"}'에 해당하면 받을 수 있어요`;
       case "rent": return `${m.need.join("·")} 거주 청년 대상이에요`;
       case "noHouse": return "무주택 청년 대상이에요";
       case "liveApart": return "부모와 따로 사는 청년 대상이에요";

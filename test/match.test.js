@@ -168,3 +168,13 @@ test("아깝게 빠진 혜택: 조건 하나만 안 맞고, 바꿀 수 없는 �
   const many = Array.from({ length: 10 }, (_, i) => P("f" + i, { interest: "창업" }));
   assert.ok(M.findNearMisses(u, many).length <= 6);
 });
+
+test("원인 ① 글에서 읽은 대상(주거취약·고립은둔)은 해당 사항을 골라야 보이고, 이유는 '해당하면 받을 수 있어요'", () => {
+  const text = (u, p) => M.missText(miss(u, p)[0]);
+  assert.equal(ok({}, { targets: ["주거취약"] }), false);
+  assert.equal(ok({ tags: ["주거취약"] }, { targets: ["주거취약"] }), true);
+  assert.equal(ok({}, { targets: ["고립은둔"] }), false);
+  assert.equal(ok({ tags: ["고립은둔"] }, { targets: ["고립은둔"] }), true);
+  assert.equal(text({}, { targets: ["주거취약"] }), "'고시원·쪽방 등 주거취약 청년'에 해당하면 받을 수 있어요");
+  assert.equal(text({}, { targets: ["자립준비"] }), "'자립준비청년'에 해당하면 받을 수 있어요");
+});
