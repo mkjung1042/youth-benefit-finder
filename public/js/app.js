@@ -285,8 +285,19 @@
         <div class="card-links">
           ${detail ? `<a class="text-link" href="${esc(detail)}" target="_blank" rel="noopener">자세히<span class="sr-only"> (온통청년 상세, 새 창)</span></a>` : ""}
           <button type="button" class="text-link ask-open">${aiEnabled() ? "AI에게 " : ""}물어보기</button>
+          ${calButton(p)}
         </div>
       </article>`;
+  }
+  // ---------- 마감일을 캘린더에 추가 (.ics 파일 내려받기, 상시·공고 확인은 제외) ----------
+  function calButton(p) {
+    if (!window.YbfIcs || !window.YbfIcs.canAdd(p)) return "";
+    return `<button type="button" class="text-link cal-add">캘린더에 추가<span class="sr-only"> (마감일 ${esc(p.deadline)}, .ics 파일)</span></button>`;
+  }
+  const calItem = (p) => ({ ...p, name: nameOf(p) });
+  function addToCalendar(list) {
+    if (!window.YbfIcs || !window.YbfIcs.download(list.map(calItem))) return;
+    toast(list.length > 1 ? `마감일 ${list.length}개를 캘린더 파일로 받았어요` : "캘린더 파일을 받았어요. 열면 일정이 추가돼요");
   }
   function filteredMatches() {
     const sorted = currentSort === "deadline" ? window.YbfMatch.sortByDeadline(currentMatches) : currentMatches;
@@ -732,6 +743,15 @@
           <div class="saved-actions"><a class="link-btn" href="${esc(p.url)}" target="_blank" rel="noopener">신청 페이지</a>
           <button type="button" class="saved-remove">삭제</button></div></li>`).join("")
       : `<li class="saved-empty">아직 저장한 정책이 없어요. 결과 카드의 ☆ 관심 저장을 눌러 보세요.</li>`;
+    // 마감일 모두 캘린더에 추가: 지나지 않은 마감일만 (상시·공고 확인은 빼요)
+    const dated = savedCalList(list);
+    $("saved-tools").hidden = !dated.length;
+    $("saved-cal-note").textContent = dated.length ? `마감일 있는 정책 ${dated.length}개 · 3일 전 알림` : "";
+  }
+  function savedCalList(list) {
+    const today = new Date(Date.now() + 9 * 3600e3).toISOString().slice(0, 10);
+    return (list || loadSaved().map((id) => policies.find((p) => p.id === id)).filter(Boolean))
+      .filter((p) => window.YbfIcs && window.YbfIcs.canAdd(p) && p.deadline >= today);
   }
   let savedOpener = null;
   function openSaved() {
@@ -756,6 +776,7 @@
     if (e.target.closest("[data-close]")) closeSaved();
     const rm = e.target.closest(".saved-remove");
     if (rm) toggleSaved(rm.closest(".saved-item").dataset.id);
+    if (e.target.closest("#saved-cal")) addToCalendar(savedCalList());
   });
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && !$("saved-modal").hidden) closeSaved(); });
 
@@ -1233,6 +1254,7 @@
     if (!card) return;
     if (e.target.closest(".save-btn")) toggleSaved(card.dataset.id);
     if (e.target.closest(".ask-open")) openChat(card.dataset.id);
+    if (e.target.closest(".cal-add")) { const p = policies.find((x) => x.id === card.dataset.id); if (p) addToCalendar([p]); }
   });
 
   $("chat-chips").innerHTML = EXAMPLE_QUESTIONS.map((q) => `<button type="button" class="chip">${esc(q)}</button>`).join("");

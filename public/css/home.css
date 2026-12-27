@@ -440,3 +440,12 @@ body { overflow-x: clip; }
   .near-list { grid-template-columns: minmax(0, 1fr); padding: 0 16px 16px; }
 }
 @media (prefers-reduced-motion: reduce) { .near > summary .ic { transition: none; } }
+
+/* ---------- 마감일 캘린더에 추가 ---------- */
+.card-links { flex-wrap: wrap; }
+.saved-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 12px 24px; border-top: 1px solid var(--line); background: var(--card); }
+.cal-all { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 8px 14px; border: 1px solid var(--brand); border-radius: 999px; background: var(--card); color: var(--brand); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; }
+.cal-all:hover { background: var(--brand-soft); }
+.cal-all .ic { width: 16px; height: 16px; }
+.saved-tools-note { font-size: 13px; color: var(--muted); }
+@media (max-width: 640px) { .saved-tools { padding: 12px 20px; } }
